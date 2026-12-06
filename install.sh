@@ -12,7 +12,7 @@ die(){ log "ERROR: $*" >&2; exit 1; }
 mountpoint -q /mnt && die "/mnt already mounted."
 [[ ! -e /mnt/etc/nixos ]] || die "/mnt contains an installation."
 
-for cmd in git nix nixos-install nixos-generate-config lsblk findmnt ip wpa_supplicant wpa_cli wpa_passphrase curl awk ping getent timeout; do
+for cmd in git nix nixos-install nixos-generate-config lsblk findmnt ip wpa_supplicant wpa_cli wpa_passphrase curl awk ping getent timeout sysctl; do
   command -v "$cmd" >/dev/null || die "Missing command: $cmd"
 done
 
@@ -137,6 +137,10 @@ ip link set "$down" up
 ip addr flush dev "$down"
 ip route flush dev "$down"
 
+# Match the installed gateway policy during the live network handover.
+sysctl -w net.ipv6.conf.all.disable_ipv6=1
+sysctl -w net.ipv6.conf.default.disable_ipv6=1
+
 ip link set "$up" up
 ip addr flush dev "$up"
 ip route flush dev "$up"
@@ -157,8 +161,9 @@ ip addr add 192.168.1.7/24 dev "$up"
 ip route replace default via 192.168.1.1 dev "$up"
 
 # Live ISO only: replace resolver symlink rather than writing through it.
+printf 'nameserver 192.168.1.1\n' > "$work/resolv.conf"
 rm -f /etc/resolv.conf
-printf 'nameserver 192.168.1.1\n' > /etc/resolv.conf
+install -m 0644 "$work/resolv.conf" /etc/resolv.conf
 
 # Diagnose connectivity while the supplicant is still running (before EXIT cleanup).
 wifi_diagnostics(){
@@ -180,7 +185,7 @@ wifi_diagnostics(){
   log "Resolver configuration:"
   cat /etc/resolv.conf || true
   log "System DNS resolution:"
-  timeout 15 getent ahostsv4 cache.nixos.org || true
+  timeout -k 2s 15s getent ahostsv4 cache.nixos.org || true
 }
 
 log "Checking IPv4 route through $up..."
@@ -196,7 +201,7 @@ if ! ping -I "$up" -c 3 -W 2 192.168.1.1; then
 fi
 
 log "Checking DNS and HTTPS connectivity..."
-if ! curl --interface "$up" --fail --silent --show-error --max-time 30 https://cache.nixos.org/nix-cache-info >/dev/null; then
+if ! curl -4 --interface "$up" --fail --silent --show-error --max-time 30 https://cache.nixos.org/nix-cache-info >/dev/null; then
   wifi_diagnostics
   log "Diagnostics completed while Wi-Fi is active."
   read -r -p 'Press Enter to abort installation and clean up Wi-Fi: ' _ || true
