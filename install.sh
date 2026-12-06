@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+set +x
+umask 077
+log(){ printf '[gw0] %s\n' "$*"; }
+die(){ log "ERROR: $*" >&2; exit 1; }
+[[ $EUID == 0 && -t 0 ]] || die "Run as root at the local console."
+[[ -d /sys/firmware/efi ]] || die "UEFI required."
+[[ $(cat /sys/firmware/efi/fw_platform_size) == 64 ]] || die "64-bit UEFI required."
+mountpoint -q /mnt && die "/mnt already mounted."
+[[ ! -e /mnt/etc/nixos ]] || die "/mnt contains an installation."
+for cmd in git nix nixos-install nixos-generate-config lsblk findmnt ip wpa_supplicant wpa_cli wpa_passphrase curl awk; do
+  command -v "$cmd" >/dev/null || die "Missing command: $cmd"
+done
+work=$(mktemp -d)
+cleanup(){ if [[ -f "$work/wpa.pid" ]]; then kill "$(cat "$work/wpa.pid")" 2>/dev/null || true; fi; rm -rf "$work"; }
+trap cleanup EXIT
+trap 'log "Failed at line $LINENO" >&2' ERR
+disks=()
+while read -r d t; do
+  [[ $t == disk && $d != /dev/mmcblk*boot* && $d != /dev/mmcblk*rpmb* ]] || continue
+  [[ $(lsblk -dn -o RM "$d") == 0 && $(lsblk -dn -o RO "$d") == 0 && $(lsblk -dn -o TRAN "$d") != usb ]] || continue
+  (( $(lsblk -bdn -o SIZE "$d") >= 16*1024*1024*1024 )) || continue
+  disks+=("$d")
+done < <(lsblk -dn -o PATH,TYPE)
+[[ ${#disks[@]} == 1 ]] || die "Expected one eligible internal disk."
+disk=${disks[0]}
+# Reject mounted filesystems, active swap, or stacked devices on the candidate.
+[[ -z $(lsblk -nr -o MOUNTPOINTS "$disk" | tr -d '[:space:]') ]] || die "Candidate disk is in use."
+while read -r source; do
+  [[ -b $source ]] || continue
+  if lsblk -snr -o PATH "$source" | grep -Fxq "$disk"; then die "Candidate backs a mounted filesystem."; fi
+done < <(findmnt -rn -o SOURCE)
+wifi=(); wired=()
+for p in /sys/class/net/*; do
+  [[ -e $p/device && $(cat "$p/type") == 1 ]] || continue
+  n=$(basename "$p")
+  [[ $n =~ ^[a-zA-Z0-9_.-]+$ ]] || die "Unexpected NIC name."
+  if [[ -d $p/wireless || -e $p/phy80211 ]]; then wifi+=("$n"); else wired+=("$n"); fi
+done
+[[ ${#wifi[@]} == 1 && ${#wired[@]} == 1 ]] || die "Expected one physical wireless and one wired NIC."
+up=${wifi[0]}
+down=${wired[0]}
+log "Disk: $disk; wireless uplink: $up; wired downlink: $down"
+ref=${GW0_REPO_REF:-main}
+[[ $ref =~ ^[a-zA-Z0-9._/-]+$ ]] || die "Invalid ref."
+git clone --branch "$ref" https://github.com/js4000all/ops-nixos-gateway.git "$work/repo"
+repo="$work/repo"
+git -C "$repo" rev-parse HEAD
+[[ -f $repo/flake.lock ]] || die "Missing lock file."
+read -r -p 'Wi-Fi SSID: ' ssid
+# Restricted SSID syntax keeps generated Nix and supplicant config unambiguous.
+[[ $ssid =~ ^[a-zA-Z0-9._[:space:]-]{1,32}$ ]] || die "SSID must be 1-32 ASCII letters, digits, spaces, dots, underscores or hyphens."
+read -r -s -p 'WPA2 passphrase: ' pass; printf '\n'
+[[ ${#pass} -ge 8 && ${#pass} -le 63 ]] || die "Passphrase must be 8-63 characters."
+psk=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" | awk '/^[[:space:]]*psk=[0-9a-f]+$/ {sub(/^[[:space:]]*psk=/,""); print}')
+unset pass
+[[ $psk =~ ^[0-9a-f]{64}$ ]] || die "PSK generation failed."
+printf 'home_psk=%s\n' "$psk" > "$work/wifi"
+printf 'ctrl_interface=%s/ctrl\nnetwork={\n ssid="%s"\n psk=%s\n key_mgmt=WPA-PSK\n proto=RSN\n}\n' "$work" "$ssid" "$psk" > "$work/wpa.conf"
+unset psk
+read -r -p 'Disconnect Ethernet cable, then press Enter: ' _
+[[ $(cat "/sys/class/net/$down/carrier" 2>/dev/null || echo 0) == 0 ]] || die "Ethernet still connected."
+# Stop live ISO network managers before setting static routes.
+for unit in NetworkManager.service dhcpcd.service systemd-networkd.service wpa_supplicant.service "wpa_supplicant@$up.service" "wpa_supplicant-$up.service"; do
+  if systemctl is-active --quiet "$unit"; then systemctl stop "$unit"; fi
+done
+ip link set "$down" down
+ip addr flush dev "$down"
+ip route flush dev "$down"
+ip link set "$up" up
+ip addr flush dev "$up"
+ip route flush dev "$up"
+wpa_supplicant -B -P "$work/wpa.pid" -i "$up" -c "$work/wpa.conf"
+for i in $(seq 1 30); do
+  if wpa_cli -p "$work/ctrl" -i "$up" status | grep -qx 'wpa_state=COMPLETED'; then break; fi
+  sleep 1
+done
+wpa_cli -p "$work/ctrl" -i "$up" status | grep -qx 'wpa_state=COMPLETED' || die "Wi-Fi authentication failed."
+ip addr add 192.168.1.7/24 dev "$up"
+ip route replace default via 192.168.1.1 dev "$up"
+# Live ISO only: replace resolver symlink rather than writing through it.
+rm -f /etc/resolv.conf
+printf 'nameserver 192.168.1.1\n' > /etc/resolv.conf
+ip route get 192.168.1.1 | grep -Fq "dev $up " || die "Incorrect route."
+curl --interface "$up" --fail --silent --show-error --max-time 30 https://cache.nixos.org/nix-cache-info >/dev/null
+log "Wireless connectivity verified."
+cat > "$repo/network-local.nix" <<EOF
+{ ... }: {
+  myHost.uplinkInterface = "$up";
+  myHost.downlinkInterface = "$down";
+  myHost.ssid = "$ssid";
+}
+EOF
+cat > "$repo/boot-local.nix" <<EOF
+{ ... }: { myHost.bootMode = "uefi"; myHost.bootDisk = "$disk"; }
+EOF
+printf '{ ... }: {}\n' > "$repo/hardware-configuration.nix"
+flake="path:$repo"
+flags=(--extra-experimental-features 'nix-command flakes')
+nix "${flags[@]}" eval --raw "$flake#nixosConfigurations.gw0.config.system.build.toplevel.drvPath" >/dev/null
+# Pre-fetch disko before requesting destructive confirmation.
+nix "${flags[@]}" build --no-link "$flake#disko"
+lsblk "$disk"
+log "ERASING ALL DATA on $disk; gw0 192.168.1.7/24 via $up; forwarding disabled."
+read -r -p "Type ERASE $disk to continue: " confirm
+[[ $confirm == "ERASE $disk" ]] || die "Cancelled."
+nix "${flags[@]}" run "$flake#disko" -- --mode destroy,format,mount --yes-wipe-all-disks --flake "$flake#gw0"
+nixos-generate-config --root /mnt --no-filesystems --show-hardware-config > "$repo/hardware-configuration.nix"
+install -d -m 0700 /mnt/var/lib/gateway-secrets
+install -m 0600 "$work/wifi" /mnt/var/lib/gateway-secrets/wifi
+git -C "$repo" switch -c gw0-local
+git -C "$repo" add -f hardware-configuration.nix network-local.nix boot-local.nix
+git -C "$repo" -c user.name='NixOS Local' -c user.email=nixos-local@localhost commit -m 'local: gw0 machine configuration'
+git -C "$repo" branch --set-upstream-to="origin/$ref" gw0-local
+git -C "$repo" config pull.rebase true
+git -C "$repo" config push.default nothing
+git -C "$repo" config remote.origin.pushurl no-push://local-only
+install -d -m 0755 /mnt/etc/nixos
+cp -a "$repo/." /mnt/etc/nixos/
+nixos-install --flake /mnt/etc/nixos#gw0 --no-root-passwd
+log 'Complete. Remove USB and reboot. SSH: ssh user1@192.168.1.7'
