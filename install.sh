@@ -79,7 +79,7 @@ for unit in NetworkManager.service dhcpcd.service systemd-networkd.service wpa_s
   if systemctl is-active --quiet "$unit"; then systemctl stop "$unit"; fi
 done
 
-ip link set "$down" down
+ip link set "$down" up
 ip addr flush dev "$down"
 ip route flush dev "$down"
 
