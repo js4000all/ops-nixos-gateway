@@ -231,8 +231,15 @@ nix "${flags[@]}" build --no-link "$flake#disko"
 
 lsblk "$disk"
 log "ERASING ALL DATA on $disk; gw0 192.168.1.7/24 via $up; forwarding disabled."
-read -r -p "Type ERASE $disk to continue: " confirm
-[[ $confirm == "ERASE $disk" ]] || die "Cancelled."
+
+while true; do
+  read -r -p "Proceed with installation? [y/N]: " confirm || die "Cancelled."
+  case "${confirm,,}" in
+    y|yes) break ;;
+    ''|n|no) die "Cancelled." ;;
+    *) log "Please enter yes or no." ;;
+  esac
+done
 
 nix "${flags[@]}" run "$flake#disko" -- --mode destroy,format,mount --yes-wipe-all-disks --flake "$flake#gw0"
 
