@@ -12,7 +12,7 @@ die(){ log "ERROR: $*" >&2; exit 1; }
 mountpoint -q /mnt && die "/mnt already mounted."
 [[ ! -e /mnt/etc/nixos ]] || die "/mnt contains an installation."
 
-for cmd in git nix nixos-install nixos-generate-config lsblk findmnt ip wpa_supplicant wpa_cli wpa_passphrase curl awk; do
+for cmd in git nix nixos-install nixos-generate-config lsblk findmnt ip wpa_supplicant wpa_cli wpa_passphrase curl awk ping getent timeout; do
   command -v "$cmd" >/dev/null || die "Missing command: $cmd"
 done
 
@@ -106,8 +106,48 @@ ip route replace default via 192.168.1.1 dev "$up"
 rm -f /etc/resolv.conf
 printf 'nameserver 192.168.1.1\n' > /etc/resolv.conf
 
-ip route get 192.168.1.1 | grep -Fq "dev $up " || die "Incorrect route."
-curl --interface "$up" --fail --silent --show-error --max-time 30 https://cache.nixos.org/nix-cache-info >/dev/null
+# Diagnose connectivity while the supplicant is still running (before EXIT cleanup).
+wifi_diagnostics(){
+  log "Wi-Fi status:"
+  wpa_cli -p "$work/ctrl" -i "$up" status | grep -E '^(wpa_state|ssid|bssid|freq|key_mgmt|ip_address)=' || true
+
+  log "Link, IPv4 addresses and routes:"
+  ip link show "$up" || true
+  ip -4 addr show || true
+  ip -4 route show || true
+
+  log "Home gateway connectivity:"
+  ping -I "$up" -c 3 -W 2 192.168.1.1 || true
+  ip -4 neigh show dev "$up" || true
+
+  log "External IPv4 connectivity (ICMP is advisory):"
+  ping -I "$up" -c 3 -W 2 1.1.1.3 || true
+
+  log "Resolver configuration:"
+  cat /etc/resolv.conf || true
+  log "System DNS resolution:"
+  timeout 15 getent ahostsv4 cache.nixos.org || true
+}
+
+log "Checking IPv4 route through $up..."
+if ! ip route get 192.168.1.1 | grep -Fq "dev $up "; then
+  wifi_diagnostics
+  die "Incorrect route."
+fi
+
+log "Checking home gateway reachability (ICMP is advisory)..."
+if ! ping -I "$up" -c 3 -W 2 192.168.1.1; then
+  log "WARNING: Home gateway did not respond to ping."
+  ip -4 neigh show dev "$up" || true
+fi
+
+log "Checking DNS and HTTPS connectivity..."
+if ! curl --interface "$up" --fail --silent --show-error --max-time 30 https://cache.nixos.org/nix-cache-info >/dev/null; then
+  wifi_diagnostics
+  log "Diagnostics completed while Wi-Fi is active."
+  read -r -p 'Press Enter to abort installation and clean up Wi-Fi: ' _ || true
+  die "Wireless DNS/HTTPS connectivity check failed. No disk changes made."
+fi
 log "Wireless connectivity verified."
 
 cat > "$repo/network-local.nix" <<EOF
