@@ -1,0 +1,2 @@
+# ops-nixos-gateway
+NixOSベースでゲートウェイをセットアップする
