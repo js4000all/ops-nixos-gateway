@@ -19,7 +19,27 @@ curl -fL https://x.gd/ENsLk -o /tmp/install.sh
 
 SSID とパスフレーズを入力し、案内に従って有線ケーブルを抜く。無線認証・HTTPS 疎通・Flake 評価後に対象ディスクの消去確認が表示される。完了後 USB を抜き再起動。
 
-SSID は現実装では ASCII 英数字・空白・ピリオド・アンダースコア・ハイフンのみ。認証情報は root 専用 /var/lib/gateway-secrets/wifi に保存し、Git/Nix Store に含めない。再構築には再入力が必要。失敗後に再試行する場合は Live ISO を再起動し有線を接続する。
+SSID は現実装では ASCII 英数字・空白・ピリオド・アンダースコア・ハイフンのみ。認証情報は root 専用 /var/lib/gateway-secrets/wifi に保存し、Git/Nix Store に含めない。再構築には再入力が必要。失敗後は同じ Live ISO セッション内で再試行できる。
+
+## Bootstrap の再試行
+
+自動取得したリポジトリは root 専用の `/run/ops-nixos-gateway/repo` に保持する。再試行ではブランチとコミットを表示し、デフォルトでネットワーク取得なしに再利用する。再起動するとキャッシュは失われる。
+
+    sudo bash /tmp/install.sh
+
+強制更新（Internet 接続が必要）:
+
+    sudo env GW0_REPO_REFRESH=1 bash /tmp/install.sh
+
+別ブランチの場合はスクリプトの取得元と GW0_REPO_REF を一致させる。キャッシュが異なるブランチの場合は更新を選択する。
+
+    sudo env GW0_REPO_REF=feat/bootstrap-repo-cache bash /tmp/install.sh
+
+既に取得した信頼できるクリーンな Git checkout を明示的に使用する場合:
+
+    sudo env GW0_REPO_DIR=/path/to/checkout GW0_REPO_REF=main bash /path/to/checkout/install.sh
+
+指定 checkout は自動更新せず、指定ブランチと一致する必要がある。root で実行するため、信頼できる管理者の管理下にある checkout のみ使用すること。インストール用には別の一時 checkout を作り、実機設定・認証情報はキャッシュへ書き込まない。有線が既に切断されていれば取り外し操作は省略される。依存パッケージ取得には引き続き無線経由の Internet 接続が必要。前回の処理がまだ実行中の場合は終了させてから再試行する。
 
 ## 通常運用
 

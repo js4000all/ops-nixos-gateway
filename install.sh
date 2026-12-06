@@ -51,10 +51,61 @@ down=${wired[0]}
 log "Disk: $disk; wireless uplink: $up; wired downlink: $down"
 
 ref=${GW0_REPO_REF:-main}
-[[ $ref =~ ^[a-zA-Z0-9._/-]+$ ]] || die "Invalid ref."
-git clone --branch "$ref" https://github.com/js4000all/ops-nixos-gateway.git "$work/repo"
+url=https://github.com/js4000all/ops-nixos-gateway.git
+git check-ref-format --branch "$ref" >/dev/null || die "Invalid branch."
+refresh=${GW0_REPO_REFRESH:-0}
+[[ $refresh == 0 || $refresh == 1 ]] || die "GW0_REPO_REFRESH must be 0 or 1."
+
+# The automatic cache is root-owned and survives EXIT cleanup in this live boot.
+cache_root=/run/ops-nixos-gateway
+[[ ! -L $cache_root ]] || die "Cache directory must not be a symlink."
+install -d -m 0700 "$cache_root"
+[[ $(stat -c '%u:%a' "$cache_root") == 0:700 ]] || die "Unsafe cache directory."
+cache="$cache_root/repo"
+source_repo=${GW0_REPO_DIR:-$cache}
+
+if [[ -n ${GW0_REPO_DIR:-} ]]; then
+  [[ $refresh == 0 ]] || die "Refresh the explicitly supplied repository yourself."
+  [[ -d $source_repo/.git ]] || die "GW0_REPO_DIR must be a Git checkout."
+elif [[ ! -e $cache && ! -L $cache ]]; then
+  log "Cloning repository into $cache..."
+  git clone --branch "$ref" "$url" "$work/cache-new"
+  mv -T "$work/cache-new" "$cache"
+else
+  [[ ! -L $cache && -d $cache/.git ]] || die "Invalid repository cache."
+  [[ $(git -C "$cache" remote get-url origin) == "$url" ]] || die "Unexpected cache origin."
+  log "Cached branch: $(git -C "$cache" branch --show-current)"
+  log "Cached revision: $(git -C "$cache" rev-parse HEAD)"
+
+  if [[ $refresh == 0 ]]; then
+    read -r -p 'Reuse cached repository without fetching? [Y/n]: ' reuse
+    case $reuse in
+      ''|y|Y) ;;
+      n|N) refresh=1 ;;
+      *) die "Expected y or n." ;;
+    esac
+  fi
+
+  if [[ $refresh == 1 ]]; then
+    log "Fetching requested branch: $ref"
+    git -C "$cache" fetch origin "refs/heads/$ref:refs/remotes/origin/$ref"
+    git -C "$cache" switch --detach "refs/remotes/origin/$ref"
+    git -C "$cache" switch -C "$ref"
+  fi
+fi
+
+# Never silently use another branch or uncommitted changes.
+[[ $(git -C "$source_repo" branch --show-current) == "$ref" ]] || die "Repository branch mismatch; set GW0_REPO_REF or refresh the cache."
+[[ -z $(git -C "$source_repo" status --porcelain --untracked-files=all) ]] || die "Repository must be clean."
+revision=$(git -C "$source_repo" rev-parse HEAD)
+log "Repository revision: $revision"
+
+# Clone locally without hardlinks, so generated files and local commits cannot
+# affect the source cache. Restore the public upstream for installed updates.
+git clone --no-local --branch "$ref" "$source_repo" "$work/repo"
 repo="$work/repo"
-git -C "$repo" rev-parse HEAD
+[[ $(git -C "$repo" rev-parse HEAD) == "$revision" ]] || die "Repository changed during copy."
+git -C "$repo" remote set-url origin "$url"
 [[ -f $repo/flake.lock ]] || die "Missing lock file."
 
 read -r -p 'Wi-Fi SSID: ' ssid
@@ -71,8 +122,11 @@ printf 'home_psk=%s\n' "$psk" > "$work/wifi"
 printf 'ctrl_interface=%s/ctrl\nnetwork={\n ssid="%s"\n psk=%s\n key_mgmt=WPA-PSK\n proto=RSN\n}\n' "$work" "$ssid" "$psk" > "$work/wpa.conf"
 unset psk
 
-read -r -p 'Disconnect Ethernet cable, then press Enter: ' _
-[[ $(cat "/sys/class/net/$down/carrier" 2>/dev/null || echo 0) == 0 ]] || die "Ethernet still connected."
+ip link set "$down" up
+if [[ $(cat "/sys/class/net/$down/carrier") != 0 ]]; then
+  read -r -p 'Disconnect Ethernet cable, then press Enter: ' _
+fi
+[[ $(cat "/sys/class/net/$down/carrier") == 0 ]] || die "Ethernet still connected."
 
 # Stop live ISO network managers before setting static routes.
 for unit in NetworkManager.service dhcpcd.service systemd-networkd.service wpa_supplicant.service "wpa_supplicant@$up.service" "wpa_supplicant-$up.service"; do
