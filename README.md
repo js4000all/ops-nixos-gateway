@@ -8,15 +8,14 @@
 
 **警告: 対象ディスクの全データを消去する。バックアップを取得し、ローカルコンソールから実施すること。**
 
-マージ後:
-
     curl -fL https://raw.githubusercontent.com/js4000all/ops-nixos-gateway/main/install.sh -o /tmp/install.sh
     sudo bash /tmp/install.sh
 
-レビュー用ブランチで検証する場合（コードを確認してから実行）:
+もしくは、
 
-    curl -fL https://raw.githubusercontent.com/js4000all/ops-nixos-gateway/m1/bootstrap/install.sh -o /tmp/install.sh
-    sudo env GW0_REPO_REF=m1/bootstrap bash /tmp/install.sh
+```
+curl -fL https://x.gd/ENsLk -o /tmp/install.sh
+```
 
 SSID とパスフレーズを入力し、案内に従って有線ケーブルを抜く。無線認証・HTTPS 疎通・Flake 評価後に対象ディスクの消去確認が表示される。完了後 USB を抜き再起動。
 
