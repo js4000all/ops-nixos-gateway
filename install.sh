@@ -87,6 +87,10 @@ ip link set "$up" up
 ip addr flush dev "$up"
 ip route flush dev "$up"
 
+# NixOS wpa_cli needs its client socket directory even with a custom control path.
+# Create it after stopping the services that normally manage it.
+install -d -m 0700 /run/wpa_supplicant/client
+
 wpa_supplicant -B -P "$work/wpa.pid" -i "$up" -c "$work/wpa.conf"
 
 for i in $(seq 1 30); do
