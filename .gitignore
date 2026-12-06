@@ -1,0 +1,4 @@
+/hardware-configuration.nix
+/network-local.nix
+/boot-local.nix
+/result

@@ -1,0 +1,67 @@
+{ config, lib, pkgs, ... }:
+{
+  imports = [ ../hardware-configuration.nix ../network-local.nix ../boot-local.nix ];
+  options.myHost = {
+    uplinkInterface = lib.mkOption { type = lib.types.str; };
+    downlinkInterface = lib.mkOption { type = lib.types.str; };
+    ssid = lib.mkOption { type = lib.types.str; };
+    bootMode = lib.mkOption { type = lib.types.enum [ "uefi" ]; };
+    bootDisk = lib.mkOption { type = lib.types.str; };
+  };
+  config = {
+    assertions = [{ assertion = config.myHost.uplinkInterface != config.myHost.downlinkInterface; message = "NIC roles must differ"; }];
+    networking = {
+      hostName = "gw0";
+      useDHCP = false;
+      enableIPv6 = false;
+      defaultGateway = { address = "192.168.1.1"; interface = config.myHost.uplinkInterface; };
+      nameservers = [ "192.168.1.1" ];
+      interfaces = {
+        ${config.myHost.uplinkInterface} = { useDHCP = false; ipv4.addresses = [{ address = "192.168.1.7"; prefixLength = 24; }]; };
+        ${config.myHost.downlinkInterface}.useDHCP = false;
+      };
+      wireless = {
+        enable = true;
+        interfaces = [ config.myHost.uplinkInterface ];
+        secretsFile = "/var/lib/gateway-secrets/wifi";
+        networks.${config.myHost.ssid}.pskRaw = "ext:home_psk";
+      };
+      nftables.enable = true;
+      firewall = {
+        enable = true;
+        allowedTCPPorts = [];
+        allowedUDPPorts = [];
+        extraInputRules = ''iifname "${config.myHost.uplinkInterface}" ip saddr 192.168.1.0/24 ip daddr 192.168.1.7 tcp dport 22 accept'';
+      };
+    };
+    boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
+    boot.loader.systemd-boot = { enable = true; configurationLimit = 3; };
+    boot.loader.efi.canTouchEfiVariables = true;
+    hardware.enableRedistributableFirmware = true;
+    zramSwap.enable = true;
+    nix.settings.experimental-features = [ "nix-command" "flakes" ];
+    nix.gc = { automatic = true; dates = "weekly"; options = "--delete-older-than 14d"; };
+    services.openssh = {
+      enable = true;
+      openFirewall = false;
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
+        AllowUsers = [ "user1" ];
+        AuthenticationMethods = "publickey";
+      };
+    };
+    users.mutableUsers = false;
+    users.users.user1 = {
+      isNormalUser = true;
+      extraGroups = [ "wheel" ];
+      hashedPassword = "!";
+      openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air" ];
+    };
+    security.sudo.wheelNeedsPassword = false;
+    services.avahi.enable = false;
+    environment.systemPackages = with pkgs; [ git curl vim ];
+    system.stateVersion = "26.05";
+  };
+}
