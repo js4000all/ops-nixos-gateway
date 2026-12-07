@@ -4,7 +4,9 @@ cd /workspace
 # Build from a snapshot, leaving the original checkout and local files untouched.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git archive HEAD | tar -x -C "$work"
+git -c safe.directory=/workspace archive HEAD > "$work/source.tar"
+tar -xf "$work/source.tar" -C "$work"
+rm "$work/source.tar"
 # Restrict inputs to characters safe in generated Nix strings.
 for nic in "$GW0_UPLINK" "$GW0_DOWNLINK"; do
   case "$nic" in ''|*[!a-zA-Z0-9_.-]*) echo "Invalid NIC name" >&2; exit 1;; esac
