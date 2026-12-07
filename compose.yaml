@@ -1,0 +1,19 @@
+services:
+  build:
+    image: nixos/nix:2.28.5
+    platform: linux/amd64
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - nix-store:/nix
+    environment:
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        sandbox = false
+      GW0_UPLINK: ${GW0_UPLINK:-wlan0}
+      GW0_DOWNLINK: ${GW0_DOWNLINK:-eth0}
+      GW0_SSID: ${GW0_SSID:-offline-build-placeholder}
+      GW0_DISK: ${GW0_DISK:-/dev/mmcblk0}
+    entrypoint: ["/bin/sh", "/workspace/scripts/build-iso.sh"]
+volumes:
+  nix-store:
