@@ -3,7 +3,7 @@ let
   diskScript = gatewayConfig.system.build.destroyFormatMount;
   install = pkgs.writeShellApplication {
     name = "gw0-install";
-    runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gawk git nix nixos-install-tools wpa_supplicant iproute2 ];
+    runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gawk git nix nixos-install wpa_supplicant iproute2 ];
     text = ''
       export GW0_TARGET=${lib.escapeShellArg gatewayConfig.myHost.bootDisk}
       export GW0_UPLINK=${lib.escapeShellArg gatewayConfig.myHost.uplinkInterface}
