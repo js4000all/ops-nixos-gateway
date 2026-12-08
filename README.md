@@ -18,6 +18,22 @@ ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成�
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
+### Live 環境の Wi-Fi / SSH 検証
+
+`.env.example` を `.env` にコピーし、実機の GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK を指定して ISO を生成する。これらは Git 管理外でも ISO/Nix Store に含まれるため、秘密情報を指定しない。SSH 公開鍵は既存の gw0 の user1 設定を再利用する。
+
+有線を抜き、192.168.1.7 が他の端末で使用されていないことを確認して USB 起動する。Live コンソールで次を実行する。
+
+    sudo gw0-wifi
+
+WPA2 パスフレーズは非表示で入力する。導出した PSK は Live の /run/gw0-secrets/wifi にのみ保存し、再起動で消える。接続失敗時は再実行する。管理 PC から:
+
+    ssh user1@192.168.1.7
+
+初回接続時は Live コンソールで `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行し、指紋を照合する。Live のホスト鍵は再起動で変わり得る。SSH パスワード認証・root ログインは禁止し、Wi-Fi 側の宅内 IPv4 からのみ SSH を許可する。内蔵ディスクへの書き込みは行わない。
+
+疎通確認: `ip -br addr`、`ip -4 route`、`sudo wpa_cli -i <無線NIC> status`、`sudo nft list ruleset`、`sudo systemctl status sshd wpa_supplicant`。実機での成功は未確認。通常稼働用 gw0 の構成は変更しない。
+
 ### ビルド・USB 起動時の注意
 
 - ビルドスクリプトは `git archive HEAD` を使用する。ローカルで設定を変更した場合はコミットしてから再ビルドすること（push は不要）。未コミット変更は警告なしに除外される。
