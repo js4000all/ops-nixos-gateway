@@ -4,7 +4,7 @@ let
   ssid = gatewayConfig.myHost.ssid;
   connect = pkgs.writeShellApplication {
     name = "gw0-wifi";
-    runtimeInputs = with pkgs; [ wpa_supplicant coreutils gawk iproute2 systemd ];
+    runtimeInputs = with pkgs; [ wpa_supplicant coreutils gawk gnugrep iproute2 systemd ];
     text = ''
       set +x
       umask 077
@@ -25,8 +25,7 @@ let
       fi
       read -r -s -p "WPA2 passphrase for $ssid: " pass
       printf '\n'
-      if (( ${"#"}pass < 8 )); then :; fi
-      if [[ ${"$"}{#pass} -lt 8 || ${"$"}{#pass} -gt 63 ]]; then
+      if [[ ''${#pass} -lt 8 || ''${#pass} -gt 63 ]]; then
         echo "Passphrase must be 8-63 characters." >&2
         exit 1
       fi
@@ -40,6 +39,17 @@ let
       unset psk
       mv -f "$tmp" /run/gw0-secrets/wifi
       systemctl restart wpa_supplicant.service
+      for (( i=0; i<30; i++ )); do
+        if wpa_cli -i "$uplink" status | grep -qx "wpa_state=COMPLETED"; then
+          echo "Wi-Fi associated."
+          break
+        fi
+        sleep 1
+      done
+      if ! wpa_cli -i "$uplink" status | grep -qx "wpa_state=COMPLETED"; then
+        echo "Wi-Fi association failed; retry gw0-wifi." >&2
+        exit 1
+      fi
       echo "Check association with: sudo wpa_cli -i $uplink status"
       echo "SSH: ssh user1@192.168.1.7"
     '';
@@ -50,6 +60,7 @@ in {
     useDHCP = lib.mkForce false;
     enableIPv6 = false;
     networkmanager.enable = lib.mkForce false;
+    wireless.userControlled.enable = lib.mkForce false;
     wireless = {
       enable = lib.mkForce true;
       interfaces = [ uplink ];
