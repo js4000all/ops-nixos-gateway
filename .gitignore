@@ -3,3 +3,4 @@
 /boot-local.nix
 /result
 /dist/
+.env
