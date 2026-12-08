@@ -60,7 +60,7 @@ in {
     useDHCP = lib.mkForce false;
     enableIPv6 = lib.mkForce false;
     networkmanager.enable = lib.mkForce false;
-    wireless.userControlled.enable = lib.mkForce false;
+    wireless.userControlled = lib.mkForce false;
     interfaces.${gatewayConfig.myHost.downlinkInterface}.useDHCP = lib.mkForce false;
     wireless = {
       enable = lib.mkForce true;
