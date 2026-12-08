@@ -41,22 +41,37 @@ let
       chmod 0600 "$tmp"
       mv -f "$tmp" /run/gw0-secrets/wifi
       systemctl restart "wpa_supplicant-$uplink.service"
+      echo "Waiting for Wi-Fi association..."
       for (( i=0; i<30; i++ )); do
-        if wpa_cli -i "$uplink" status | grep -qx "wpa_state=COMPLETED"; then
-          echo "Wi-Fi associated."
+        if wpa_cli -i "$uplink" status 2>/dev/null | grep -qx "wpa_state=COMPLETED"; then
           break
         fi
         sleep 1
       done
       if ! wpa_cli -i "$uplink" status | grep -qx "wpa_state=COMPLETED"; then
-        echo "Wi-Fi association failed; retry gw0-wifi." >&2
+        echo "Wi-Fi association timed out; retry sudo gw0-wifi." >&2
+        echo "Diagnostics: sudo journalctl -u wpa_supplicant-$uplink.service -n 30 --no-pager" >&2
         exit 1
       fi
+      echo "Wi-Fi associated."
       echo "Check association with: sudo wpa_cli -i $uplink status"
       echo "SSH: ssh user1@192.168.1.7"
     '';
   };
 in {
+  services.getty.helpLine = lib.mkForce ''
+    Welcome to gw0 Live Environment
+
+    Connect to Wi-Fi:
+        sudo gw0-wifi
+
+    Remote administration (authorized SSH key):
+        ssh user1@192.168.1.7
+
+    This is a temporary live environment.
+    No installation has been performed.
+  '';
+
   networking = {
     hostName = lib.mkForce "gw0-live";
     useDHCP = lib.mkForce false;
