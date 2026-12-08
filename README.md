@@ -12,9 +12,9 @@ x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続
 
 `dist/gw-installer.iso` と `dist/gw-installer.iso.sha256` を生成する。Nix Store は named volume に保持する。ビルド対象は checkout の HEAD（未コミット変更は対象外）で、既存の flake.lock を使用する。
 
-既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は暫定的な汎用設定であり、実機での検証が必要。
+既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は初代 LIVA の実測に基づく gateway/hardware/liva.nix を使用する。eMMC 起動は未検証。
 
-ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。現段階は ISO 生成と Live 起動の確認までが対象であり、オフライン用のディスク初期化・秘密情報設定・ローカル Git 構成の保存・インストール処理は未実装。既存 install.sh はネットワーク方式専用であり、この ISO のオフライン導入に使用しないこと。実機への書き込みはまだ行わない。
+ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。オフライン導入は gw0-install を使用する。既存 install.sh は旧ネットワーク方式専用。
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
@@ -48,7 +48,25 @@ WPA2 パスフレーズは非表示で入力する。導出した PSK は Live �
 
 詳細な書き込み手順、障害切り分け、実測値、残項目は [ISO build and boot notes](docs/iso-build-notes.md) を参照。
 
-## 初期構築
+## オフライン導入（実験段階）
+
+初代 LIVA の実測値は GW0_UPLINK=wlan0、GW0_DOWNLINK=enp3s0、GW0_DISK=/dev/mmcblk1。実機に合わせ .env を設定し、SSID も指定する。ビルドは名前付き Git ブランチのコミット済み HEAD を使用する（完全な Git 履歴が必要）。秘密情報をコミットしないこと。ISO に履歴と生成した非秘密設定が含まれる。
+
+USB 起動後、コンソールで sudo gw0-wifi を実行し、管理 PC から SSH 接続する。まず非破壊検査を実施する。
+
+    sudo gw0-install --check
+
+**警告: 次のコマンドは確認後に対象 eMMC の全データを消去する。バックアップと対象デバイスの確認が必須。**
+
+    sudo gw0-install
+
+disko の事前生成スクリプトで GPT / ESP 1 GiB / ext4 root を構成する。Live の PSK をターゲットにコピーし、ターゲットのユーザー DB で所有権を設定する。クロージャをローカルストアへ転送後、nixos-install --system で導入する。ネットワークからのパッケージ取得や flake 評価は不要な設計。/etc/nixos には Git bundle と生成済み構成から gw0-local ブランチを復元する。試験ブランチから導入した場合はマージ後に origin/main を上流に変更する。
+
+完了後は /mnt/boot の EFI ファイルと /mnt/etc/ssh の公開ホスト鍵指紋を確認し、電源を切って USB を外し再起動する。SSH ホスト鍵が変わるため、指紋を照合する。失敗時は自動で再消去しない。/mnt とログを確認し、必要に応じ USB から再起動する。
+
+EFI 変数領域は実測 128 KiB 中空き 14 KiB。既存 Debian の Boot0000 / Boot0001 は旧 ESP を参照する。EFI 変数の自動削除は行わない。systemd-boot 登録と eMMC 起動は要実機検証。
+
+## 初期構築（旧ネットワーク方式）
 
 64-bit UEFI の NixOS Minimal ISO（LIVA ではテキストモード強制版）から起動し、有線を宅内 LAN に接続する。物理無線 NIC と有線 NIC が各1台、16 GiB 以上の非USB内蔵ディスクが1台必要。192.168.1.7 は予約済みであること。WPA2-PSK 対応 AP が必要。
 
