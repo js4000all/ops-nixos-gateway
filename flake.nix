@@ -22,12 +22,14 @@
     nixosConfigurations.gw0-installer = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
+        gatewayConfig = self.nixosConfigurations.gw0.config;
         gatewaySystem = self.nixosConfigurations.gw0.config.system.build.toplevel;
         diskoPackage = disko.packages.x86_64-linux.disko;
       };
       modules = [
         (nixpkgs + "/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix")
         ./installer/iso.nix
+        ./installer/live-network.nix
       ];
     };
 
