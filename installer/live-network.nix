@@ -58,9 +58,10 @@ in {
   networking = {
     hostName = lib.mkForce "gw0-live";
     useDHCP = lib.mkForce false;
-    enableIPv6 = false;
+    enableIPv6 = lib.mkForce false;
     networkmanager.enable = lib.mkForce false;
     wireless.userControlled.enable = lib.mkForce false;
+    interfaces.${gatewayConfig.myHost.downlinkInterface}.useDHCP = lib.mkForce false;
     wireless = {
       enable = lib.mkForce true;
       interfaces = [ uplink ];
@@ -85,14 +86,14 @@ in {
   # Do not try to authenticate until the console command has supplied a secret.
   systemd.services.wpa_supplicant.unitConfig.ConditionPathExists = "/run/gw0-secrets/wifi";
   services.openssh = {
-    enable = true;
+    enable = lib.mkForce true;
     openFirewall = lib.mkForce false;
     settings = {
       PasswordAuthentication = lib.mkForce false;
       KbdInteractiveAuthentication = lib.mkForce false;
       PermitRootLogin = lib.mkForce "no";
-      AllowUsers = [ "user1" ];
-      AuthenticationMethods = "publickey";
+      AllowUsers = lib.mkForce [ "user1" ];
+      AuthenticationMethods = lib.mkForce "publickey";
     };
   };
   users.users.user1 = {
