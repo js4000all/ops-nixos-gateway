@@ -11,6 +11,7 @@
 | named volume | 8.813 GB |
 | dist の ISO | 約 1.5 GiB（ls -lh 表示） |
 | Live 起動 | 成功 |
+| GW システムクロージャ | Live 上で参照成功、約 2.2 GB（実機報告） |
 
 ビルド中のピークディスク使用量、GitHub-hosted runner の速度・空き容量は未計測。named volume は生成済み ISO も含み得る。dist へのコピー分も別途必要。キャッシュを保持して再試行する。
 
@@ -44,9 +45,22 @@ Emergency Shell では通常環境の ip 等がないことがある。次の読
 
 USB が認識されない場合と、認識されるがラベルが違う場合を区別する。後者では ISO の再ビルドより先に書き込み方式を確認する。画面上の期待ラベル全体は読み取れていないため、固定文字列として扱わない。
 
+## GW クロージャの確認（完了）
+
+Live 環境で次のコマンドを実行する。
+
+```sh
+cat /etc/gw0-system
+ls -l "$(cat /etc/gw0-system)"
+nix --extra-experimental-features nix-command path-info -Sh "$(cat /etc/gw0-system)"
+```
+
+2026-12-08 の実機報告では、システムパスの参照とクロージャサイズの取得に成功し、約 2.2 GB と確認された。Live 環境では nix-command の明示的な有効化が必要だった。これはクロージャの参照・サイズ確認であり、全ファイルの内容検証や内蔵ディスクへの導入試験ではない。
+
+Compose による ISO 生成、初代 LIVA での Live 起動、GW クロージャの参照確認までのマイルストーンは達成。M1 全体の完了判定は別途行う。
+
 ## 残項目
 
-- Live 上で `cat /etc/gw0-system`、`ls -l "$(cat /etc/gw0-system)"`、`nix path-info -Sh "$(cat /etc/gw0-system)"` を実行し、GW クロージャを確認する（未報告）。
 - 実機向け NIC・SSID・ディスク・ハードウェア設定を確定する。
 - オフラインインストーラーを実装し、Wi-Fi 秘密情報を導入時に取得して Nix Store/Git 外に保存する。初回起動から Wi-Fi 経由の公開鍵 SSH を目指す。USB レスキュー手順も整備する。
 - 内蔵ディスクへの導入、再起動、SSH、通常更新は未検証。既存 install.sh はネットワーク方式専用。
