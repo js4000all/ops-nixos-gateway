@@ -32,11 +32,13 @@ let
       psk=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" | awk '/^[[:space:]]*psk=[0-9a-f]+$/ {sub(/^[[:space:]]*psk=/,""); print}')
       unset pass
       [[ $psk =~ ^[0-9a-f]{64}$ ]] || exit 1
-      install -d -m 0700 /run/gw0-secrets
+      install -d -m 0700 -o wpa_supplicant -g wpa_supplicant /run/gw0-secrets
       tmp=$(mktemp /run/gw0-secrets/wifi.XXXXXX)
       trap 'rm -f "$tmp"' EXIT
       printf 'home_psk=%s\n' "$psk" > "$tmp"
       unset psk
+      chown wpa_supplicant:wpa_supplicant "$tmp"
+      chmod 0600 "$tmp"
       mv -f "$tmp" /run/gw0-secrets/wifi
       systemctl restart "wpa_supplicant-$uplink.service"
       for (( i=0; i<30; i++ )); do
@@ -60,7 +62,7 @@ in {
     useDHCP = lib.mkForce false;
     enableIPv6 = lib.mkForce false;
     networkmanager.enable = lib.mkForce false;
-    wireless.userControlled = lib.mkForce false;
+    wireless.userControlled = lib.mkForce true;
     interfaces.${gatewayConfig.myHost.downlinkInterface}.useDHCP = lib.mkForce false;
     wireless = {
       enable = lib.mkForce true;
