@@ -9,13 +9,25 @@
     };
   };
 
-  outputs = { nixpkgs, disko, ... }: {
+  outputs = { self, nixpkgs, disko, ... }: {
     nixosConfigurations.gw0 = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
         ./gateway/configuration.nix
         disko.nixosModules.disko
         ./gateway/disk-config.nix
+      ];
+    };
+
+    nixosConfigurations.gw0-installer = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      specialArgs = {
+        gatewaySystem = self.nixosConfigurations.gw0.config.system.build.toplevel;
+        diskoPackage = disko.packages.x86_64-linux.disko;
+      };
+      modules = [
+        (nixpkgs + "/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix")
+        ./installer/iso.nix
       ];
     };
 

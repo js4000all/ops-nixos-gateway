@@ -4,6 +4,28 @@
 
 現在の進捗・残項目: [M1 status](docs/m1-status.md)。後続計画: [Gateway roadmap](docs/roadmap.md)。
 
+## ISO ビルド（実験段階）
+
+x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続、十分なディスク空き容量が必要。ホストへの Nix 導入は不要。
+
+    docker compose run --rm build
+
+`dist/gw-installer.iso` と `dist/gw-installer.iso.sha256` を生成する。Nix Store は named volume に保持する。ビルド対象は checkout の HEAD（未コミット変更は対象外）で、既存の flake.lock を使用する。
+
+既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は暫定的な汎用設定であり、実機での検証が必要。
+
+ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。現段階は ISO 生成と Live 起動の確認までが対象であり、オフライン用のディスク初期化・秘密情報設定・ローカル Git 構成の保存・インストール処理は未実装。既存 install.sh はネットワーク方式専用であり、この ISO のオフライン導入に使用しないこと。実機への書き込みはまだ行わない。
+
+コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
+
+### ビルド・USB 起動時の注意
+
+- ビルドスクリプトは `git archive HEAD` を使用する。ローカルで設定を変更した場合はコミットしてから再ビルドすること（push は不要）。未コミット変更は警告なしに除外される。
+- 初代 LIVA では GRUB のグラフィカルメニューで停止する事象があるため、`installer/iso.nix` の `isoImage.forceTextMode = true;` を維持する。`nomodeset` と `systemd.unit=multi-user.target` はカーネル以降の設定であり、GRUB の表示モードとは別である。
+- USB への書き込みは DD（raw image）方式とする。Rufus 等の ISO 展開方式は使用しない。実際に FAT32 のラベル `NIXOS-MINIM` が生成され、initrd が期待する ISO9660 のラベルと一致せず、`/sysroot/iso` のマウント待ちでタイムアウトした。DD 方式での再試行後、Live 起動に成功した。
+
+詳細な書き込み手順、障害切り分け、実測値、残項目は [ISO build and boot notes](docs/iso-build-notes.md) を参照。
+
 ## 初期構築
 
 64-bit UEFI の NixOS Minimal ISO（LIVA ではテキストモード強制版）から起動し、有線を宅内 LAN に接続する。物理無線 NIC と有線 NIC が各1台、16 GiB 以上の非USB内蔵ディスクが1台必要。192.168.1.7 は予約済みであること。WPA2-PSK 対応 AP が必要。

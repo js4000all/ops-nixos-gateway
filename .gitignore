@@ -2,3 +2,5 @@
 /network-local.nix
 /boot-local.nix
 /result
+/dist/
+.env
