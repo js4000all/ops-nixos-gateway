@@ -30,23 +30,35 @@ git check-ref-format --branch "$ref" >/dev/null
 [[ $revision =~ ^[0-9a-f]{40}$ ]] || die "Invalid build revision."
 bundle_revision=$(git bundle list-heads "$build/source.bundle" HEAD | awk '{print $1}')
 [[ $bundle_revision == "$revision" ]] || die "Git bundle revision mismatch."
+for file in hardware-configuration.nix network-local.nix boot-local.nix; do
+  [[ -s $build/$file ]] || die "Missing build configuration: $file"
+done
+# Verify bundle prerequisites against an empty repository before any wipe.
+verify=$(mktemp -d)
+trap 'rm -rf "$verify"' EXIT
+git -C "$verify" init --quiet
+git -C "$verify" bundle verify "$build/source.bundle" >/dev/null
+rm -rf "$verify"
+trap - EXIT
 check_disk() {
   [[ $(lsblk -dn -o TYPE "$disk") == disk && $(lsblk -dn -o RM "$disk") == 0 && $(lsblk -dn -o RO "$disk") == 0 ]] || die "Unsafe target disk."
   (( $(lsblk -bdn -o SIZE "$disk") >= 16*1024*1024*1024 )) || die "Target too small."
-  local live nodes node name mounts
+  local live nodes node name mounts swaps mount_targets
   live=$(findmnt -n -o SOURCE --mountpoint /iso)
   [[ -b $live && $(realpath "$live") != "$disk" ]] || die "Cannot establish distinct live boot device."
   nodes=$(lsblk -nrpo NAME "$disk")
+  swaps=$(swapon --noheadings --raw --output NAME)
+  mount_targets=$(findmnt -rn -o TARGET)
   while IFS= read -r node; do
     [[ $(realpath "$live") != "$node" ]] || die "Target contains boot media."
     name=${node##*/}
     [[ -z $(ls -A "/sys/class/block/$name/holders") ]] || die "Target has active holders: $node"
     mounts=$(lsblk -dn -o MOUNTPOINTS "$node")
     [[ -z ${mounts//[[:space:]]/} ]] || die "Target in use: $node"
-    if swapon --noheadings --raw --output NAME | grep -Fxq "$node"; then die "Active swap: $node"; fi
+    if grep -Fxq "$node" <<< "$swaps"; then die "Active swap: $node"; fi
   done <<< "$nodes"
   [[ -d /mnt && ! -L /mnt ]] || die "Invalid /mnt."
-  [[ -z $(findmnt -rn -o TARGET | grep -E '^/mnt(/|$)' || true) ]] || die "/mnt already mounted."
+  if grep -Eq '^/mnt(/|$)' <<< "$mount_targets"; then die "/mnt already mounted."; fi
   [[ -z $(ls -A /mnt) ]] || die "/mnt is not empty."
 }
 check_disk
