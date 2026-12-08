@@ -4,7 +4,9 @@ cd /workspace
 # Build from a snapshot, leaving the original checkout and local files untouched.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git -c safe.directory=/workspace archive HEAD > "$work/source.tar"
+revision=$(git -c safe.directory=/workspace rev-parse HEAD)
+ref=$(git -c safe.directory=/workspace symbolic-ref --short HEAD)
+git -c safe.directory=/workspace archive "$revision" > "$work/source.tar"
 tar -xf "$work/source.tar" -C "$work"
 rm "$work/source.tar"
 # Restrict inputs to characters safe in generated Nix strings.
@@ -26,12 +28,11 @@ EOF
 cat > "$work/boot-local.nix" <<EOF
 { ... }: { myHost.bootMode = "uefi"; myHost.bootDisk = "$GW0_DISK"; }
 EOF
-cat > "$work/hardware-configuration.nix" <<'EOF'
-{ ... }: {
-  boot.initrd.availableKernelModules = [ "xhci_pci" "ehci_pci" "ahci" "sd_mod" "usb_storage" "mmc_block" "sdhci_pci" "sdhci_acpi" ];
-  nixpkgs.hostPlatform = "x86_64-linux";
-}
-EOF
+printf '{ ... }: { imports = [ ./gateway/hardware/liva.nix ]; }\n' > "$work/hardware-configuration.nix"
+# Include only the committed history reachable from the build revision.
+git -c safe.directory=/workspace bundle create "$work/gw0-source.bundle" HEAD
+printf '%s\n' "$revision" > "$work/gw0-revision"
+printf '%s\n' "$ref" > "$work/gw0-ref"
 echo "Building gw0 installer ISO..."
 out=$(nix build --no-write-lock-file --no-link --print-out-paths "path:$work#nixosConfigurations.gw0-installer.config.system.build.isoImage")
 set -- "$out"/iso/*.iso
