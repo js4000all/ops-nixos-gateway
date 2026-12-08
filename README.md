@@ -26,13 +26,17 @@ ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成�
 
     sudo gw0-wifi
 
-WPA2 パスフレーズは非表示で入力する。導出した PSK は Live の /run/gw0-secrets/wifi にのみ保存し、再起動で消える。接続失敗時は再実行する。管理 PC から:
+WPA2 パスフレーズは非表示で入力する。導出した PSK は Live の /run/gw0-secrets/wifi にのみ保存し、再起動で消える。親ディレクトリは 0700、ファイルは 0600 とし、いずれも wpa_supplicant:wpa_supplicant 所有とする。接続失敗時は再実行する。管理 PC から:
 
     ssh user1@192.168.1.7
 
 初回接続時は Live コンソールで `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行し、指紋を照合する。Live のホスト鍵は再起動で変わり得る。SSH パスワード認証・root ログインは禁止し、Wi-Fi 側の宅内 IPv4 からのみ SSH を許可する。内蔵ディスクへの書き込みは行わない。
 
-疎通確認: `ip -br addr`、`ip -4 route`、`sudo wpa_cli -i <無線NIC> status`、`sudo nft list ruleset`、`sudo systemctl status sshd wpa_supplicant`。実機での成功は未確認。通常稼働用 gw0 の構成は変更しない。
+疎通確認: `ip -br addr`、`ip -4 route`、`sudo wpa_cli -i <無線NIC> status`、`sudo nft list ruleset`、`sudo systemctl status sshd wpa_supplicant-<無線NIC>`。通常稼働用 gw0 の構成は変更しない。
+
+2026-12-08 の実機検証では、手動で秘密ファイルの所有者を変更し、サービスに BindReadOnlyPaths=/run/gw0-secrets を追加した状態で Wi-Fi 認証、192.168.1.7/24、無線経由のデフォルト経路、user1 の SSH 接続と sudo -n id の成功を確認した。NixOS 26.05 の wpa_supplicant は専用ユーザーと RootDirectory によるサンドボックスを使用し、secretsFile 自体の bind mount は標準モジュールが生成している。今回の修正では所有権を設定し、userControlled を有効化するが一般ユーザーへの wpa_supplicant グループ付与は行わない。追加 bind mount なしでの再現性と wpa_cli の動作、SSH 拒否条件は修正版 ISO で要検証。
+
+通常稼働用の /var/lib/gateway-secrets/wifi は既存インストーラーでは root 所有となるため、後続のオフライン導入で専用サービスユーザーの読み取り権限を確保すること。
 
 ### ビルド・USB 起動時の注意
 
