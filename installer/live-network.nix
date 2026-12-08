@@ -38,7 +38,7 @@ let
       printf 'home_psk=%s\n' "$psk" > "$tmp"
       unset psk
       mv -f "$tmp" /run/gw0-secrets/wifi
-      systemctl restart wpa_supplicant.service
+      systemctl restart "wpa_supplicant-$uplink.service"
       for (( i=0; i<30; i++ )); do
         if wpa_cli -i "$uplink" status | grep -qx "wpa_state=COMPLETED"; then
           echo "Wi-Fi associated."
@@ -84,7 +84,7 @@ in {
   };
   boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
   # Do not try to authenticate until the console command has supplied a secret.
-  systemd.services.wpa_supplicant.unitConfig.ConditionPathExists = "/run/gw0-secrets/wifi";
+  systemd.services."wpa_supplicant-${uplink}".unitConfig.ConditionPathExists = "/run/gw0-secrets/wifi";
   services.openssh = {
     enable = lib.mkForce true;
     openFirewall = lib.mkForce false;
