@@ -34,7 +34,9 @@ WPA2 パスフレーズは非表示で入力する。導出した PSK は Live �
 
 疎通確認: `ip -br addr`、`ip -4 route`、`sudo wpa_cli -i <無線NIC> status`、`sudo nft list ruleset`、`sudo systemctl status sshd wpa_supplicant-<無線NIC>`。通常稼働用 gw0 の構成は変更しない。
 
-2026-12-08 の実機検証では、手動で秘密ファイルの所有者を変更し、サービスに BindReadOnlyPaths=/run/gw0-secrets を追加した状態で Wi-Fi 認証、192.168.1.7/24、無線経由のデフォルト経路、user1 の SSH 接続と sudo -n id の成功を確認した。NixOS 26.05 の wpa_supplicant は専用ユーザーと RootDirectory によるサンドボックスを使用し、secretsFile 自体の bind mount は標準モジュールが生成している。今回の修正では所有権を設定し、userControlled を有効化するが一般ユーザーへの wpa_supplicant グループ付与は行わない。追加 bind mount なしでの再現性と wpa_cli の動作、SSH 拒否条件は修正版 ISO で要検証。
+2026-12-08 の実機検証では、手動で秘密ファイルの所有者を変更し、サービスに BindReadOnlyPaths=/run/gw0-secrets を追加した状態で Wi-Fi 認証、192.168.1.7/24、無線経由のデフォルト経路、user1 の SSH 接続と sudo -n id の成功を確認した。NixOS 26.05 の wpa_supplicant は専用ユーザーと RootDirectory によるサンドボックスを使用し、secretsFile 自体の bind mount は標準モジュールが生成している。今回の修正では所有権を設定し、userControlled を有効化するが一般ユーザーへの wpa_supplicant グループ付与は行わない。修正版 ISO で手動の chown、ディレクトリ作成、systemd override なしに sudo gw0-wifi から Wi-Fi 接続と user1 の SSH 接続まで成功した。SSH 経由の wpa_cli でも WPA2-PSK、wpa_state=COMPLETED、192.168.1.7 を確認済み。追加 bind mount は不要だった。
+
+接続待機中の初回 wpa_cli が制御ソケット未準備のためエラーを表示したが、その後接続確認に成功した。待機中の stderr を抑制し、待機メッセージとタイムアウト時の診断案内を追加した。また、標準の getty ヘルプを gw0 専用の Wi-Fi / SSH 案内に変更した。これら表示改善後の ISO 再ビルド・起動と SSH 拒否条件（別鍵、パスワード、root、有線側）は未検証。
 
 通常稼働用の /var/lib/gateway-secrets/wifi は既存インストーラーでは root 所有となるため、後続のオフライン導入で専用サービスユーザーの読み取り権限を確保すること。
 
