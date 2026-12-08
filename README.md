@@ -18,6 +18,28 @@ ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成�
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
+### Live 環境の Wi-Fi / SSH 検証
+
+`.env.example` を `.env` にコピーし、実機の GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK を指定して ISO を生成する。これらは Git 管理外でも ISO/Nix Store に含まれるため、秘密情報を指定しない。SSH 公開鍵は既存の gw0 の user1 設定を再利用する。
+
+有線を抜き、192.168.1.7 が他の端末で使用されていないことを確認して USB 起動する。Live コンソールで次を実行する。
+
+    sudo gw0-wifi
+
+WPA2 パスフレーズは非表示で入力する。導出した PSK は Live の /run/gw0-secrets/wifi にのみ保存し、再起動で消える。親ディレクトリは 0700、ファイルは 0600 とし、いずれも wpa_supplicant:wpa_supplicant 所有とする。接続失敗時は再実行する。管理 PC から:
+
+    ssh user1@192.168.1.7
+
+初回接続時は Live コンソールで `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行し、指紋を照合する。Live のホスト鍵は再起動で変わり得る。SSH パスワード認証・root ログインは禁止し、Wi-Fi 側の宅内 IPv4 からのみ SSH を許可する。内蔵ディスクへの書き込みは行わない。
+
+疎通確認: `ip -br addr`、`ip -4 route`、`sudo wpa_cli -i <無線NIC> status`、`sudo nft list ruleset`、`sudo systemctl status sshd wpa_supplicant-<無線NIC>`。通常稼働用 gw0 の構成は変更しない。
+
+2026-12-08 の実機検証では、手動で秘密ファイルの所有者を変更し、サービスに BindReadOnlyPaths=/run/gw0-secrets を追加した状態で Wi-Fi 認証、192.168.1.7/24、無線経由のデフォルト経路、user1 の SSH 接続と sudo -n id の成功を確認した。NixOS 26.05 の wpa_supplicant は専用ユーザーと RootDirectory によるサンドボックスを使用し、secretsFile 自体の bind mount は標準モジュールが生成している。今回の修正では所有権を設定し、userControlled を有効化するが一般ユーザーへの wpa_supplicant グループ付与は行わない。修正版 ISO で手動の chown、ディレクトリ作成、systemd override なしに sudo gw0-wifi から Wi-Fi 接続と user1 の SSH 接続まで成功した。SSH 経由の wpa_cli でも WPA2-PSK、wpa_state=COMPLETED、192.168.1.7 を確認済み。追加 bind mount は不要だった。
+
+接続待機中の初回 wpa_cli が制御ソケット未準備のためエラーを表示したが、その後接続確認に成功した。待機中の stderr を抑制し、待機メッセージとタイムアウト時の診断案内を追加した。また、標準の getty ヘルプを gw0 専用の Wi-Fi / SSH 案内に変更した。これら表示改善後の ISO 再ビルド・起動と SSH 拒否条件（別鍵、パスワード、root、有線側）は未検証。
+
+通常稼働用の /var/lib/gateway-secrets/wifi は既存インストーラーでは root 所有となるため、後続のオフライン導入で専用サービスユーザーの読み取り権限を確保すること。
+
 ### ビルド・USB 起動時の注意
 
 - ビルドスクリプトは `git archive HEAD` を使用する。ローカルで設定を変更した場合はコミットしてから再ビルドすること（push は不要）。未コミット変更は警告なしに除外される。
