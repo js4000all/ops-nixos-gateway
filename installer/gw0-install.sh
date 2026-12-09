@@ -11,6 +11,8 @@ disk=$GW0_TARGET
 system=$GW0_SYSTEM
 build=/etc/gw0-build
 secret=/run/gw0-secrets/wifi
+
+# Hardware and network prerequisites.
 [[ -d /sys/firmware/efi && $(cat /sys/firmware/efi/fw_platform_size) == 64 ]] || die "64-bit UEFI required."
 [[ $disk =~ ^/dev/mmcblk[0-9]+$ ]] || die "Expected an eMMC user-area disk."
 [[ -b $disk && $(realpath "$disk") == "$disk" ]] || die "Configured disk missing."
@@ -21,6 +23,8 @@ grep -Eq '^home_psk=[0-9a-f]{64}$' "$secret" || die "Invalid Wi-Fi secret."
 status=$(wpa_cli -i "$GW0_UPLINK" status)
 grep -qx 'wpa_state=COMPLETED' <<< "$status" || die "Wi-Fi not associated."
 grep -Fxq "ssid=$GW0_SSID" <<< "$status" || die "SSID mismatch."
+
+# Validate the prebuilt system and source snapshot.
 [[ -x $system/init && -x $GW0_DISKO ]] || die "Missing prebuilt system or disko."
 [[ $(cat /etc/gw0-system) == "$system" ]] || die "System path mismatch."
 nix --extra-experimental-features nix-command path-info --offline -r "$system" >/dev/null
@@ -42,10 +46,12 @@ done
 # Verify bundle prerequisites against an empty repository before any wipe.
 verify=$(mktemp -d)
 trap 'rm -rf "$verify"' EXIT
-git -C "$verify" init --quiet --object-format="$object_format"
+git -C "$verify" init --quiet --initial-branch=gw0-local --object-format="$object_format"
 git -C "$verify" bundle verify "$build/source.bundle" >/dev/null
 rm -rf "$verify"
 trap - EXIT
+
+# Disk safety checks, repeated immediately before formatting.
 check_disk() {
   [[ $(lsblk -dn -o TYPE "$disk") == disk && $(lsblk -dn -o RM "$disk") == 0 && $(lsblk -dn -o RO "$disk") == 0 ]] || die "Unsafe target disk."
   (( $(lsblk -bdn -o SIZE "$disk") >= 16*1024*1024*1024 )) || die "Target too small."
@@ -84,12 +90,14 @@ for dest in /mnt /mnt/boot; do
   source=$(findmnt -n -o SOURCE --mountpoint "$dest")
   [[ $(lsblk -dn -o PKNAME "$source") == "${disk##*/}" ]] || die "Unexpected mount source: $dest"
 done
+
+# Restore the source snapshot and machine-specific configuration.
 echo "Restoring build configuration..."
 repo=/mnt/etc/nixos
 install -d -m 0700 "$repo"
-git -C "$repo" init --object-format="$object_format"
+git -C "$repo" init --initial-branch=gw0-local --object-format="$object_format"
 git -C "$repo" fetch --no-tags "$build/source.bundle" HEAD
-git -C "$repo" switch -c gw0-local "$revision"
+git -C "$repo" switch -C gw0-local "$revision"
 git -C "$repo" remote add origin https://github.com/js4000all/ops-nixos-gateway.git
 git -C "$repo" update-ref "refs/remotes/origin/$ref" "$revision"
 git -C "$repo" branch --set-upstream-to="origin/$ref" gw0-local
@@ -101,6 +109,8 @@ git -C "$repo" -c user.name='NixOS Local' -c user.email=nixos-local@localhost co
 git -C "$repo" config pull.rebase true
 git -C "$repo" config push.default nothing
 git -C "$repo" config remote.origin.pushurl no-push://local-only
+
+# Migrate the runtime secret and install the prebuilt closure.
 install -d -m 0700 /mnt/var/lib/gateway-secrets
 install -m 0600 "$secret" /mnt/var/lib/gateway-secrets/wifi
 echo "Copying prebuilt closure to eMMC..."
