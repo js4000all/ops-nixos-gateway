@@ -61,6 +61,23 @@ Minimal ISO から初代 LIVA (32 GB eMMC, 2 GB RAM, 64-bit UEFI) に NixOS を�
 
 M1 の中核は実証済み。PR #12 のマージを一区切りとし、残りの受入検証は別作業で継続する。
 
+## 2026-12-09 継続構成管理の実機試験
+
+- main の PR #12 マージ時点（dc8cbc1）からクリーンインストール成功（利用者報告）。個別のホスト鍵生成・初期ブランチ表示ログは未採取。
+- eMMC が起動ごとに mmcblk0/mmcblk1 と変動する事象を確認。PR #13 で診断メッセージを改善。動的選択は未実装。
+- [x] gw0-local の origin/main 追跡、SHA-256 Git の remote fetch。
+- [x] コミッター情報の不足による rebase 失敗を repository-local user.name/user.email で解消。途中の rebase を abort して再実行し成功。
+- [x] PR #13 のマージ（6722546）上へ実機固有コミットを rebase（0584af0）。差分は 3 ファイル、7 行、ahead 1、クリーン。
+- [x] 通常の nixos-rebuild build は libgit2 の unknown object format 'sha256' で停止。path: を明示して回避。
+- [x] nixos-rebuild build --flake path:.#gw0（49.040 秒）、switch（36.205 秒）。
+- [x] 稼働中・ビルド結果・適用後のクロージャは同一（sysjffz17rlmig35apl6nsm5zwb1z6ag）。Generation 1 維持、systemd failed 0、wlan0 192.168.1.7/24、SSH 維持。
+- [x] vmstat 観測中 swap 使用 0、最小 free 586280 KiB（約 573 MiB）、最大 wa 30%。既存クロージャ再利用時の評価・適用は実用的。
+- [ ] 新規クロージャ生成・世代追加・再起動後の確認・ロールバック。
+- [ ] 新規パッケージの大規模導入やソースビルド時のリソース評価。
+- [ ] コミッター情報のインストーラー自動設定後の再導入。git archive を利用した通常更新時のビルド方式。
+
+path: は Git 管理外ファイルも取り込む可能性があるため秘密情報を /etc/nixos に置かない。更新・ロールバック手順は README を参照。
+
 ## 残りの受入検証
 
 ### インストール直後
@@ -104,10 +121,10 @@ cd /etc/nixos
 sudo git status -sb
 sudo git branch -vv
 sudo git remote -v
-sudo nixos-rebuild build --flake .#gw0
+sudo nixos-rebuild build --flake path:/etc/nixos#gw0
 ```
 
-PR ブランチから導入した場合は、マージ済みであることを確認してから origin/main を取得し、gw0-local の上流を origin/main へ変更する。rebase の競合を解消してから rebuild する。管理者の承認の下で switch し、再起動後にも確認する。
+PR ブランチから導入した場合は、マージ済みであることを確認してから origin/main を取得し、gw0-local の上流を origin/main へ変更する。rebase の競合を解消してから rebuild する。管理者の承認の下で switch し、再起動後にも確認する。同一クロージャの fetch/rebase/build/switch は確認済み。異なる世代への変更とロールバックは残る。
 
 ## 技術的負債・確認待ち（機能変更は別 PR）
 
