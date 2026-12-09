@@ -62,7 +62,7 @@ USB 起動後、コンソールで sudo gw0-wifi を実行し、管理 PC から
 
 disko の事前生成スクリプトで GPT / ESP 1 GiB / ext4 root を構成する。Live の PSK をターゲットにコピーし、ターゲットのユーザー DB で所有権を設定する。クロージャをローカルストアへ転送後、nixos-install --system で導入する。ネットワークからのパッケージ取得や flake 評価は不要な設計。/etc/nixos には Git bundle と生成済み構成から gw0-local ブランチを復元する。試験ブランチから導入した場合はマージ後に origin/main を上流に変更する。
 
-インストーラーはターゲット内で SSH ホスト鍵を生成し、ED25519 公開鍵の指紋を表示する（実機で成功した手動手順を自動化、変更後の再導入は未検証）。完了後は /mnt/boot の EFI ファイルを確認し、表示された指紋を控え、電源を切って USB を外し再起動する。管理 PC で旧 Live ホスト鍵の登録を必要に応じて ssh-keygen -R 192.168.1.7 で削除し、新しい指紋を照合して接続する。失敗時は自動で再消去しない。/mnt とログを確認し、必要に応じ USB から再起動する。
+インストーラーはターゲット内で SSH ホスト鍵を生成し、ED25519 公開鍵の指紋を表示する（実機で成功した手動手順を自動化。main からのクリーンインストールも成功、個別ログは未採取）。完了後は /mnt/boot の EFI ファイルを確認し、表示された指紋を控え、電源を切って USB を外し再起動する。管理 PC で旧 Live ホスト鍵の登録を必要に応じて ssh-keygen -R 192.168.1.7 で削除し、新しい指紋を照合して接続する。失敗時は自動で再消去しない。/mnt とログを確認し、必要に応じ USB から再起動する。
 
 EFI 変数領域は実測 128 KiB 中空き 14 KiB。既存 Debian の Boot0000 / Boot0001 は旧 ESP を参照する。EFI 変数の自動削除は行わない。2026-12-09 の実機試験では LoaderSystemToken 書き込み時に I/O error（ignoring）が出たが、Linux Boot Manager の登録・優先順位変更・eMMC 起動に成功した。原因は未確定。詳細は [M1 status](docs/m1-status.md) を参照。
 
@@ -109,14 +109,48 @@ SSID は現実装では ASCII 英数字・空白・ピリオド・アンダー�
 
 ## 通常運用
 
+main を正本とし、gw0-local に実機固有設定のコミットを保持する。push はローカル設定で抑止する。テストブランチから導入した場合は、マージ後に origin/main を上流に設定し直す。
+
     ssh user1@192.168.1.7
     cd /etc/nixos
     sudo git status -sb
-    sudo git pull --rebase
-    sudo nixos-rebuild build --flake .#gw0
-    sudo nixos-rebuild switch --flake .#gw0
 
-初期構築時に gw0-local ブランチへ実機設定をコミットする。push はローカル設定で抑止する。テストブランチから導入した場合、マージ後は origin/main を上流に設定し直す。管理者秘密鍵はクラスタへ置かない。ネットワーク変更はローカルコンソールから行う。
+作業ツリーがクリーンで、上流が origin/main であることを確認する。既存導入環境でコミッター情報が未設定なら、リポジトリ内だけに設定する。
+
+    sudo git config --local user.name 'NixOS Local'
+    sudo git config --local user.email 'nixos-local@localhost'
+
+    sudo git pull --rebase
+    sudo git status -sb
+    sudo git diff --stat origin/main HEAD
+
+競合や取得エラー時は停止し、解消または git rebase --abort を行う。実機固有設定の差分が意図どおりであることを確認する。
+
+### ビルド・適用
+
+2026-12-09 の実機検証では SHA-256 Git リポジトリの fetch/rebase は成功したが、通常の Flake 参照は Nix 内部の libgit2 が SHA-256 に対応せず失敗した。明示的な path: 参照では build/switch とも成功した。
+
+    sudo nixos-rebuild build --flake path:/etc/nixos#gw0
+    readlink -f /run/current-system
+    readlink -f result
+    nix store diff-closures /run/current-system ./result
+
+ビルド結果を確認し、管理者が適用を承認した後に実行する。
+
+    sudo nixos-rebuild switch --flake path:/etc/nixos#gw0
+    systemctl --failed
+    ip -br addr
+    sudo nix-env --list-generations -p /nix/var/nix/profiles/system
+
+path: は Git の追跡対象による絞り込みを行わない。未追跡・無視対象のファイルや Git メタデータも取り込まれ得るため、/etc/nixos に秘密情報を置かず、ビルド前に不要なファイルがないことを確認する。PSK は /var/lib/gateway-secrets に保持し、管理者秘密鍵はクラスタへ置かない。コミット済みファイルのみを git archive HEAD で一時ディレクトリへ展開する方式は今後の改善候補（実機未検証）。
+
+### ロールバック
+
+異なるシステム世代への更新後に問題が起きた場合、SSH またはローカルコンソールから次を実行する。
+
+    sudo nixos-rebuild switch --rollback
+
+SSH が利用できない場合は systemd-boot から旧世代を選択する。旧世代が存在することを事前に確認し、検証完了前に GC で削除しない。システムのロールバックは Git の HEAD や永続データを巻き戻さない。構成を修正するまで新しい構成を再適用しない。異なる世代への切り替え・再起動・ロールバックは未検証。ネットワーク変更はローカルコンソールから行う。
 
 ## 受入検証（実機で実施・進行中）
 
@@ -130,4 +164,4 @@ SSID は現実装では ASCII 英数字・空白・ピリオド・アンダー�
 - git pull と nixos-rebuild build/switch を確認。
 - 失敗時はコンソールからロールバックまたは再構築。
 
-依存は ops-nixos-provisioner の lock を初期値としてコピーした独立構成。ディスク定義と Bootstrap の設計を同リポジトリから流用。M1 の中核（オフライン導入・eMMC 起動・SSH 管理）は実機確認済み。拒否条件、DNS/HTTPS、継続構成管理などの受入検証は残る。
+依存は ops-nixos-provisioner の lock を初期値としてコピーした独立構成。ディスク定義と Bootstrap の設計を同リポジトリから流用。M1 の中核（オフライン導入・eMMC 起動・SSH 管理）は実機確認済み。同一クロージャの継続構成管理も実機確認済み。拒否条件、DNS/HTTPS の個別確認、異なる世代への更新・ロールバックなどの受入検証は残る。
