@@ -60,6 +60,13 @@
         PermitRootLogin = "no";
         AllowUsers = [ "user1" ];
         AuthenticationMethods = "publickey";
+        # Keep SSH for administration only; enable forwarding only when required.
+        DisableForwarding = true;
+        AllowTcpForwarding = false;
+        AllowAgentForwarding = false;
+        AllowStreamLocalForwarding = false;
+        X11Forwarding = false;
+        PermitTunnel = false;
       };
     };
     users.mutableUsers = false;
