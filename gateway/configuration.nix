@@ -73,6 +73,12 @@
       ];
     };
     security.sudo.wheelNeedsPassword = false;
+    # Keep local-console recovery guidance visible on the installed gateway.
+    services.getty.helpLine = ''
+      gw0: manage via SSH as user1 at 192.168.1.7 (Wi-Fi).
+      If SSH is unavailable, use the boot menu to select a previous generation,
+      or boot the recovery USB. Keep the cluster network disconnected during M1.
+    '';
     services.avahi.enable = false;
     environment.systemPackages = with pkgs; [ git curl vim ];
     system.stateVersion = "26.05";
