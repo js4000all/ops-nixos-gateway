@@ -67,7 +67,10 @@
       isNormalUser = true;
       extraGroups = [ "wheel" ];
       hashedPassword = "!";
-      openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air" ];
+      openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+MjlyskA+/zLGBcAdh4NiF0ZtikIZNvytQbV6blvTB Tough"
+      ];
     };
     security.sudo.wheelNeedsPassword = false;
     services.avahi.enable = false;
