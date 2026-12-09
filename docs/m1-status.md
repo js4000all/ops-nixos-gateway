@@ -72,11 +72,28 @@ M1 の中核は実証済み。PR #12 のマージを一区切りとし、残り�
 - [x] nixos-rebuild build --flake path:.#gw0（49.040 秒）、switch（36.205 秒）。
 - [x] 稼働中・ビルド結果・適用後のクロージャは同一（sysjffz17rlmig35apl6nsm5zwb1z6ag）。Generation 1 維持、systemd failed 0、wlan0 192.168.1.7/24、SSH 維持。
 - [x] vmstat 観測中 swap 使用 0、最小 free 586280 KiB（約 573 MiB）、最大 wa 30%。既存クロージャ再利用時の評価・適用は実用的。
-- [ ] 新規クロージャ生成・世代追加・再起動後の確認・ロールバック。
+- [x] 新規クロージャ生成・世代追加・再起動後の確認・SSH 経由のロールバックと再適用（下記）。
+- [ ] systemd-boot メニューからの旧世代起動による復旧。
 - [ ] 新規パッケージの大規模導入やソースビルド時のリソース評価。
 - [ ] コミッター情報のインストーラー自動設定後の再導入。git archive を利用した通常更新時のビルド方式。
 
 path: は Git 管理外ファイルも取り込む可能性があるため秘密情報を /etc/nixos に置かない。更新・ロールバック手順は README を参照。
+
+### 異なるシステム世代への更新・復旧試験（PR #16）
+
+2026-12-09、main のコンソール案内追加後の構成で実機確認。
+
+| 操作 | 結果 |
+|---|---|
+| switch | Generation 1 → 2。/etc/issue に gw0 の SSH・復旧案内を確認 |
+| 再起動 | Generation 2 が Current、SSH 再接続成功、systemd failed 0 |
+| 通常の switch --rollback | git+file:///etc/nixos の libgit2 SHA-256 非対応エラー |
+| switch --flake path:/etc/nixos#gw0 --rollback | Generation 2 → 1、案内消失、systemd failed 0 |
+| switch --flake path:.#gw0 | Generation 1 → 2、既存世代を再利用、案内復元 |
+
+Generation 1 と 2 の NixOS version は 26.05.20261102.7dcdd87、kernel は 6.18.60。Generation 2 のクロージャは x4izrwdq28arzzav02a9qy4v3jbpk5fn-nixos-system-gw0-26.05.20261102.7dcdd87。Configuration Revision は両世代とも Unknown（path: 参照で Git リビジョンが自動取得されない可能性がある。追跡性改善は別途検討）。
+
+ロールバックも明示的な path: 参照を標準とする。試験終了時は Generation 2 が Current、Generation 1 も保持。SSH 経由での更新・再起動・復旧・再適用は確認済み。ブートメニューからの旧世代起動、最終再適用後の systemd failed の再確認は未実施（最終ログに出力なし）。
 
 ## 残りの受入検証
 
@@ -124,7 +141,7 @@ sudo git remote -v
 sudo nixos-rebuild build --flake path:/etc/nixos#gw0
 ```
 
-PR ブランチから導入した場合は、マージ済みであることを確認してから origin/main を取得し、gw0-local の上流を origin/main へ変更する。rebase の競合を解消してから rebuild する。管理者の承認の下で switch し、再起動後にも確認する。同一クロージャの fetch/rebase/build/switch は確認済み。異なる世代への変更とロールバックは残る。
+PR ブランチから導入した場合は、マージ済みであることを確認してから origin/main を取得し、gw0-local の上流を origin/main へ変更する。rebase の競合を解消してから rebuild する。管理者の承認の下で switch し、再起動後にも確認する。同一クロージャの fetch/rebase/build/switch と、異なる世代への更新・再起動・SSH 経由のロールバック・再適用は確認済み。ブートメニューによる復旧は残る。
 
 ## 技術的負債・確認待ち（機能変更は別 PR）
 
