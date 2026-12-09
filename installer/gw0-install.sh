@@ -15,7 +15,15 @@ secret=/run/gw0-secrets/wifi
 # Hardware and network prerequisites.
 [[ -d /sys/firmware/efi && $(cat /sys/firmware/efi/fw_platform_size) == 64 ]] || die "64-bit UEFI required."
 [[ $disk =~ ^/dev/mmcblk[0-9]+$ ]] || die "Expected an eMMC user-area disk."
-[[ -b $disk && $(realpath "$disk") == "$disk" ]] || die "Configured disk missing."
+if ! [[ -b $disk && $(realpath "$disk") == "$disk" ]]; then
+  echo "Configured target disk: $disk (missing or not a direct block device)." >&2
+  echo "Detected block devices:" >&2
+  lsblk -o NAME,SIZE,TYPE,RM,RO,MOUNTPOINTS >&2 || true
+  echo "On LIVA, eMMC numbering (mmcblk0/mmcblk1) can change between boots." >&2
+  echo "Verify the physical eMMC using lsblk. Reboot and retry --check, or rebuild the ISO with the verified GW0_DISK in .env." >&2
+  echo "The target is fixed at ISO build time; no alternative disk is selected automatically." >&2
+  die "Configured disk unavailable. No disk changes made."
+fi
 [[ -d /sys/class/net/$GW0_UPLINK/wireless || -e /sys/class/net/$GW0_UPLINK/phy80211 ]] || die "Wireless NIC mismatch."
 [[ -e /sys/class/net/$GW0_DOWNLINK/device && ! -d /sys/class/net/$GW0_DOWNLINK/wireless && ! -e /sys/class/net/$GW0_DOWNLINK/phy80211 ]] || die "Wired NIC mismatch."
 [[ -f $secret && ! -L $secret ]] || die "Run sudo gw0-wifi first."
