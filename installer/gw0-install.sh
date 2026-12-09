@@ -122,6 +122,11 @@ uid=$(awk -F: '$1=="wpa_supplicant" {print $3}' /mnt/etc/passwd)
 gid=$(awk -F: '$1=="wpa_supplicant" {print $3}' /mnt/etc/group)
 [[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ ]] || die "Target service account missing."
 chown "$uid:$gid" /mnt/var/lib/gateway-secrets /mnt/var/lib/gateway-secrets/wifi
+echo "Generating target SSH host keys..."
+install -d -m 0755 /mnt/etc/ssh
+ssh-keygen -A -f /mnt
+echo "Target ED25519 SSH host key fingerprint (record before reboot):"
+ssh-keygen -lf /mnt/etc/ssh/ssh_host_ed25519_key.pub
 sync
-echo "Installed. Verify boot files and host key fingerprint before reboot."
+echo "Installed. Verify boot files and retain the host key fingerprint before reboot."
 echo "Power off, remove USB, then power on and SSH to user1@192.168.1.7."
