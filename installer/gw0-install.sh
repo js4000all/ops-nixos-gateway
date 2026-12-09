@@ -113,7 +113,9 @@ for file in hardware-configuration.nix network-local.nix boot-local.nix; do
   install -m 0644 "$build/$file" "$repo/$file"
   git -C "$repo" add -f "$file"
 done
-git -C "$repo" -c user.name='NixOS Local' -c user.email=nixos-local@localhost commit -m 'local: gw0 ISO build configuration'
+git -C "$repo" config --local user.name 'NixOS Local'
+git -C "$repo" config --local user.email 'nixos-local@localhost'
+git -C "$repo" commit -m 'local: gw0 ISO build configuration'
 git -C "$repo" config pull.rebase true
 git -C "$repo" config push.default nothing
 git -C "$repo" config remote.origin.pushurl no-push://local-only
