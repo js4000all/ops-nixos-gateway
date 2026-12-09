@@ -156,6 +156,22 @@ path: は Git の追跡対象による絞り込みを行わない。未追跡・
 
 SSH が利用できない場合は systemd-boot から旧世代を選択する。旧世代が存在することを事前に確認し、検証完了前に GC で削除しない。システムのロールバックは Git の HEAD や永続データを巻き戻さない。構成を修正するまで新しい構成を再適用しない。2026-12-09 に Generation 1 → 2、再起動・SSH 再接続、2 → 1 のロールバック、最新版の再適用（2 の再利用）を確認済み。復旧後の最新版再適用には上記の switch を使用する。ブートメニューからの旧世代起動は未検証。ネットワーク変更はローカルコンソールから行う。
 
+### SSH forwarding の無効化
+
+通常稼働用 gw0 は PR #20 で SSH forwarding を無効化した。2026-12-09 に新規 SSH/sudo、remote/direct TCP forwarding 拒否、再起動後の SSH 再接続と設定維持を実機確認済み。
+
+管理 PC から（新規接続を使用）:
+
+    ssh -o ControlMaster=no -o ControlPath=none user1@192.168.1.7 'sudo -n id'
+    ssh -o ControlMaster=no -o ControlPath=none -o ExitOnForwardFailure=yes -N -R 127.0.0.1:18080:127.0.0.1:22 user1@192.168.1.7
+    ssh -o ControlMaster=no -o ControlPath=none -W 127.0.0.1:22 user1@192.168.1.7
+
+期待結果は順に uid=0、remote port forwarding failed、administratively prohibited。gw0 上で以下を確認する。
+
+    sudo sshd -T | grep -Ei '^(DisableForwarding|AllowTcpForwarding|AllowAgentForwarding|AllowStreamLocalForwarding|X11Forwarding|PermitTunnel) '
+
+DisableForwarding は yes、他5項目は no。再起動後も新規 SSH 接続と実効設定を確認する。agent/stream-local/X11/tunnel の個別通信拒否試験は未実施。詳細は [M1 status](docs/m1-status.md) を参照。
+
 ## 受入検証（M1 完了・再検証用）
 
 - ディスク候補、NIC 検出、誤認証時に消去前に停止することを確認。
