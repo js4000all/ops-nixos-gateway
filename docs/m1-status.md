@@ -25,7 +25,7 @@ M1 は完了。運用者の承認に基づき、オフライン導入、宅内 W
 | 継続運用 | SHA-256 Git fetch/rebase、path: build/switch、Generation 1 → 2 → 再起動 → 1 → 2、SSH 維持・再接続 |
 | 最終稼働確認 | systemctl --failed 0 件、Git status は gw0-local が origin/main に ahead 1、クリーン |
 
-sshd -T は設定名の大文字小文字を区別しない grep で絞り込むこと（今回の出力は CamelCase）。SSH の TCP/agent/stream-local forwarding は許可状態。カーネルの IP forwarding とは別の機能であり、M2 で管理アクセスのポリシーとして評価する。拒否試験はクライアントのホスト鍵検証エラーと認証拒否を区別した。
+sshd -T は設定名の大文字小文字を区別しない grep で絞り込むこと（今回の出力は CamelCase）。M1 完了時点では SSH の TCP/agent/stream-local forwarding は許可状態だった。その後 PR #20 で無効化し、下記の追加受入試験を実施した。カーネルの IP forwarding とは別の機能である。拒否試験はクライアントのホスト鍵検証エラーと認証拒否を区別した。
 
 ### 引継ぎ事項
 
@@ -33,7 +33,7 @@ sshd -T は設定名の大文字小文字を区別しない grep で絞り込む
 |---|---|
 | 有線側 SSH 拒否 | M2 必須ゲート。隔離した試験端末を使用し、gw0 の input までパケットが到達する条件で TCP/22 拒否を確認する。経路不在のみを成功としない。Wi-Fi 側 SSH 許可の回帰試験も行う。クラスタ接続前に完了 |
 | 隔離・転送・NAT | M2/M4。input と forward を分離し、宅内への新規接続拒否、送信元詐称、再起動時の fail-open 防止、外部通信遮断を実運用構成で確認。M4 総合試験まで c0 を移設しない |
-| SSH forwarding | M2 で TCP/agent/stream-local forwarding の必要性を評価し、許可範囲を決定。現状は変更しない |
+| SSH forwarding | 解消済み（2026-12-09、PR #20）。全6設定の無効化、TCP remote/direct 拒否、新規 SSH/sudo、再起動後の SSH と設定維持を確認。その他方式の個別通信試験は未実施。M2 の管理経路回帰試験は維持 |
 | PSK 非露出 | HEAD の実値照合済み。Git 全履歴・生成設定・Nix Store 全体は未検証。次の秘密管理変更・クラスタ接続前に対象範囲を確認し、値を出力しない |
 | 管理者鍵 | Live で両管理 PC の接続成功。通常稼働で両鍵を個別に指定した正試験は未確認。管理経路変更前に確認 |
 | 復旧 | SSH rollback は実証済み。systemd-boot メニューからの旧世代起動は未検証。ネットワーク変更前にローカル復旧手段を確保する |
@@ -41,6 +41,22 @@ sshd -T は設定名の大文字小文字を区別しない grep で絞り込む
 | リソース・保守 | 大規模追加ビルド、GC・ESP 容量、CI、Git archive による更新スナップショット、Configuration Revision の追跡性改善は必要に応じ実施 |
 
 完了は上記の実測範囲に限定する。未検証項目を合格扱いしない。gw0 は引き続き人間が独立管理し、エージェントに管理権限・認証情報・変更権限を付与しない。
+
+## 2026-12-09 SSH forwarding 無効化の追加受入（PR #20）
+
+M1 完了後の引継ぎ事項を解消するため、通常稼働用 gw0 の SSH forwarding を無効化した。運用者が提供した実機ログと受入承認に基づく記録。M1 の当初の実測結果は履歴として維持する。
+
+| 試験 | 実測結果 |
+|---|---|
+| 実効設定 (`sudo sshd -T`) | DisableForwarding yes、AllowTcpForwarding no、AllowAgentForwarding no、AllowStreamLocalForwarding no、X11Forwarding no、PermitTunnel no |
+| 認証ポリシー | AddressFamily inet、PermitRootLogin no、PubkeyAuthentication yes、PasswordAuthentication no、KbdInteractiveAuthentication no、AllowUsers user1、AuthenticationMethods publickey |
+| 新規 SSH と sudo | ControlMaster=no、ControlPath=none で接続し sudo -n id が uid=0(root) を返した |
+| Remote TCP forwarding | ExitOnForwardFailure=yes、-R 127.0.0.1:18080:127.0.0.1:22 で Error: remote port forwarding failed for listen port 18080 |
+| Direct TCP forwarding | -W 127.0.0.1:22 で channel 0: open failed: administratively prohibited: open failed / stdio forwarding failed |
+| 再起動 | 2026-12-09 12:13:46 UTC に sudo reboot、SSH 切断後に ssh gw0 で再接続成功 |
+| 再起動後 | sshd -T で上記6設定の無効化を再確認 |
+
+管理経路を維持したまま TCP forwarding の拒否を実証し、設定の永続性も確認した。運用者承認により SSH forwarding の引継ぎ事項は解消済みとする。agent、stream-local、X11、tunnel の個別通信拒否試験、再起動後の TCP forwarding 拒否再試験は未実施であり、実測済みとは扱わない。有線側 SSH 拒否、M2 の回帰試験、M4 の総合隔離受入は引き続き必須。クラスタ接続の承認を意味しない。
 
 ## 2026-12-06 時点の実機確認（履歴）
 
