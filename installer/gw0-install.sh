@@ -27,7 +27,13 @@ nix --extra-experimental-features nix-command path-info --offline -r "$system" >
 revision=$(cat "$build/revision")
 ref=$(cat "$build/ref")
 git check-ref-format --branch "$ref" >/dev/null
-[[ $revision =~ ^[0-9a-f]{40}$ ]] || die "Invalid build revision."
+if [[ $revision =~ ^[0-9a-f]{40}$ ]]; then
+  object_format=sha1
+elif [[ $revision =~ ^[0-9a-f]{64}$ ]]; then
+  object_format=sha256
+else
+  die "Invalid build revision."
+fi
 bundle_revision=$(git bundle list-heads "$build/source.bundle" HEAD | awk '{print $1}')
 [[ $bundle_revision == "$revision" ]] || die "Git bundle revision mismatch."
 for file in hardware-configuration.nix network-local.nix boot-local.nix; do
@@ -36,7 +42,7 @@ done
 # Verify bundle prerequisites against an empty repository before any wipe.
 verify=$(mktemp -d)
 trap 'rm -rf "$verify"' EXIT
-git -C "$verify" init --quiet
+git -C "$verify" init --quiet --object-format="$object_format"
 git -C "$verify" bundle verify "$build/source.bundle" >/dev/null
 rm -rf "$verify"
 trap - EXIT
@@ -81,7 +87,7 @@ done
 echo "Restoring build configuration..."
 repo=/mnt/etc/nixos
 install -d -m 0700 "$repo"
-git -C "$repo" init
+git -C "$repo" init --object-format="$object_format"
 git -C "$repo" fetch --no-tags "$build/source.bundle" HEAD
 git -C "$repo" switch -c gw0-local "$revision"
 git -C "$repo" remote add origin https://github.com/js4000all/ops-nixos-gateway.git
