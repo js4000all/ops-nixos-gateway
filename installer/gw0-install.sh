@@ -53,7 +53,7 @@ check_disk() {
   live=$(findmnt -n -o SOURCE --mountpoint /iso)
   [[ -b $live && $(realpath "$live") != "$disk" ]] || die "Cannot establish distinct live boot device."
   nodes=$(lsblk -nrpo NAME "$disk")
-  swaps=$(swapon --noheadings --raw --output NAME)
+  swaps=$(swapon --show=NAME --noheadings --raw)
   mount_targets=$(findmnt -rn -o TARGET)
   while IFS= read -r node; do
     [[ $(realpath "$live") != "$node" ]] || die "Target contains boot media."
