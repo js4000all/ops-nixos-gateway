@@ -4,7 +4,45 @@
 
 Minimal ISO から初代 LIVA (32 GB eMMC, 2 GB RAM, 64-bit UEFI) に NixOS を導入し、宅内管理端末からのみ SSH 管理できる状態を確立する。M1 ではクラスタ接続・転送・NAT・DHCP 配信を行わない。
 
-## 2026-12-06 時点の実機確認
+## 完了判定（2026-12-09）
+
+M1 は完了。運用者の承認に基づき、オフライン導入、宅内 Wi-Fi 経由の SSH 管理、GitHub を正本とする継続構成管理、世代切り替え・復旧を受入済みとする。クラスタ向けゲートウェイとしての運用開始を意味しない。有線側の実パケットによる SSH 拒否試験は M2 の隔離試験へ引き継ぎ、成功するまでクラスタを接続しない。M4 の総合隔離受入も維持する。
+
+### 最終受入結果
+
+| 項目 | 実機結果 |
+|---|---|
+| 導入・起動 | main からのクリーンインストール成功、eMMC 起動、Wi-Fi 自動接続 |
+| IPv4 | wlan0 192.168.1.7/24、default via 192.168.1.1、enp3s0 DOWN・IP なし |
+| DNS・HTTPS | resolv.conf の nameserver 192.168.1.1、getent ahostsv4 cache.nixos.org 成功、HTTPS nix-cache-info 取得成功 |
+| 転送・IPv6 | net.ipv4.ip_forward=0、net.ipv6.conf.all.disable_ipv6=1、IPv6 アドレスなし |
+| nftables | input policy drop、temp-ports 空、rpfilter 有効、wlan0・宅内 IPv4・宛先 192.168.1.7 の TCP/22 を明示許可 |
+| 待受 | ss -lntup で sshd の 0.0.0.0:22 のみ観測 |
+| sshd -T | AddressFamily inet、PermitRootLogin no、PubkeyAuthentication yes、PasswordAuthentication no、KbdInteractiveAuthentication no、AllowUsers user1、AuthenticationMethods publickey |
+| SSH 正試験 | 管理者鍵による SSH と sudo 成功、ホスト鍵指紋照合成功 |
+| SSH 負試験 | 公開鍵なし（password/keyboard-interactive 指定）、root、nobody、未登録 ED25519 鍵を拒否。c0 でホスト鍵照合後、IdentityAgent=none、IdentitiesOnly=yes、StrictHostKeyChecking=yes の一時鍵試験で Permission denied (publickey) |
+| 秘密情報 | /var/lib/gateway-secrets は wpa_supplicant:wpa_supplicant 0700、wifi は同所有者 0600。実 PSK を標準入力経由で git grep -q -F -f - HEAD に渡し、終了コード 1（該当なし）を確認。値は記録しない |
+| 継続運用 | SHA-256 Git fetch/rebase、path: build/switch、Generation 1 → 2 → 再起動 → 1 → 2、SSH 維持・再接続 |
+| 最終稼働確認 | systemctl --failed 0 件、Git status は gw0-local が origin/main に ahead 1、クリーン |
+
+sshd -T は設定名の大文字小文字を区別しない grep で絞り込むこと（今回の出力は CamelCase）。SSH の TCP/agent/stream-local forwarding は許可状態。カーネルの IP forwarding とは別の機能であり、M2 で管理アクセスのポリシーとして評価する。拒否試験はクライアントのホスト鍵検証エラーと認証拒否を区別した。
+
+### 引継ぎ事項
+
+| 項目 | 時期・完了条件 |
+|---|---|
+| 有線側 SSH 拒否 | M2 必須ゲート。隔離した試験端末を使用し、gw0 の input までパケットが到達する条件で TCP/22 拒否を確認する。経路不在のみを成功としない。Wi-Fi 側 SSH 許可の回帰試験も行う。クラスタ接続前に完了 |
+| 隔離・転送・NAT | M2/M4。input と forward を分離し、宅内への新規接続拒否、送信元詐称、再起動時の fail-open 防止、外部通信遮断を実運用構成で確認。M4 総合試験まで c0 を移設しない |
+| SSH forwarding | M2 で TCP/agent/stream-local forwarding の必要性を評価し、許可範囲を決定。現状は変更しない |
+| PSK 非露出 | HEAD の実値照合済み。Git 全履歴・生成設定・Nix Store 全体は未検証。次の秘密管理変更・クラスタ接続前に対象範囲を確認し、値を出力しない |
+| 管理者鍵 | Live で両管理 PC の接続成功。通常稼働で両鍵を個別に指定した正試験は未確認。管理経路変更前に確認 |
+| 復旧 | SSH rollback は実証済み。systemd-boot メニューからの旧世代起動は未検証。ネットワーク変更前にローカル復旧手段を確保する |
+| インストーラー | PR #13 の診断表示、PR #14 のコミッター情報自動設定後の再導入は未検証。次回 ISO 構築・再導入時に確認。eMMC 番号変動への永続識別子対応は別課題 |
+| リソース・保守 | 大規模追加ビルド、GC・ESP 容量、CI、Git archive による更新スナップショット、Configuration Revision の追跡性改善は必要に応じ実施 |
+
+完了は上記の実測範囲に限定する。未検証項目を合格扱いしない。gw0 は引き続き人間が独立管理し、エージェントに管理権限・認証情報・変更権限を付与しない。
+
+## 2026-12-06 時点の実機確認（履歴）
 
 - [x] テキストモード強制 Minimal ISO の起動（通常の ISO の GRUB メニューで停止する問題を回避）。
 - [x] 有線 DHCP による Bootstrap 資材取得。
@@ -93,9 +131,9 @@ path: は Git 管理外ファイルも取り込む可能性があるため秘密
 
 Generation 1 と 2 の NixOS version は 26.05.20261102.7dcdd87、kernel は 6.18.60。Generation 2 のクロージャは x4izrwdq28arzzav02a9qy4v3jbpk5fn-nixos-system-gw0-26.05.20261102.7dcdd87。Configuration Revision は両世代とも Unknown（path: 参照で Git リビジョンが自動取得されない可能性がある。追跡性改善は別途検討）。
 
-ロールバックも明示的な path: 参照を標準とする。試験終了時は Generation 2 が Current、Generation 1 も保持。SSH 経由での更新・再起動・復旧・再適用は確認済み。ブートメニューからの旧世代起動、最終再適用後の systemd failed の再確認は未実施（最終ログに出力なし）。
+ロールバックも明示的な path: 参照を標準とする。試験終了時は Generation 2 が Current、Generation 1 も保持。SSH 経由での更新・再起動・復旧・再適用は確認済み。ブートメニューからの旧世代起動は未検証。最終再適用後の systemd failed は後続の最終受入試験で 0 件を確認。
 
-## 残りの受入検証
+## 再検証用手順（構成変更・再導入時）
 
 ### インストール直後
 
@@ -145,7 +183,7 @@ PR ブランチから導入した場合は、マージ済みであることを�
 
 ## 技術的負債・確認待ち（機能変更は別 PR）
 
-優先度高（M1 完了判定に関係）:
+優先度高（後続の安全性・運用に関係）:
 
 - 低メモリ・32GB eMMC 上での評価、ビルド、ESP 容量、GC と zram の実用性。
 - 永続 wpa_supplicant の初回起動・自動接続は成功。再起動の繰り返し、生成設定・Nix Store・Git 履歴への PSK 非露出を検証する。
@@ -162,4 +200,4 @@ PR ブランチから導入した場合は、マージ済みであることを�
 - SSID 文字種制限は現状の明示的な制約。任意 SSID 対応は必要に応じて追加。
 - install.sh のフェーズ境界を整理した後、関数抽出・テスト可能化を別コミットで検討する。
 
-M1 の完了は受入検証後に判定し、未解決の安全上の問題は次工程へ持ち越さない。
+M1 の完了判定と後続工程の運用開始ゲートは冒頭を参照。過去のチェックリストは各試験時点の記録であり、最終状態は冒頭の完了記録を正とする。
