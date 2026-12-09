@@ -20,6 +20,47 @@ Minimal ISO から初代 LIVA (32 GB eMMC, 2 GB RAM, 64-bit UEFI) に NixOS を�
 
 ダウンロード開始はインストール完了を意味しない。root の初回 DNS 失敗の厳密な原因は未確定。PR #6 のキャッシュ再利用全分岐も未検証。
 
+## 2026-12-09 オフライン導入実機試験（PR #12）
+
+試験 ISO の revision: `6e71ea394a2f279bab65d739c073200e74102f9eba84cbb9b23dbd4cc17b8c4e`（feat/offline-install）。旧ネットワーク方式とは別の検証。
+
+- [x] Compose による ISO ビルド、USB 起動、Live Wi-Fi 接続。
+- [x] Live への複数管理 PC からの公開鍵 SSH 接続。
+- [x] SHA-256 Git bundle の検証、非破壊 preflight 完走。
+- [x] 対象 eMMC の消去確認、disko、ESP/root の作成とマウント。
+- [x] Git 履歴・gw0-local・上流 origin/feat/offline-install・実機設定のコミット復元。
+- [x] PSK 移行、ターゲット UID/GID と所有権の一致（996:994、ディレクトリ 0700、ファイル 0600）。
+- [x] クロージャのローカル転送、nixos-install 完走。
+- [x] systemd-boot、EFI フォールバック、Linux Boot Manager 登録・優先順位先頭。
+- [x] 手動でターゲットに SSH ホスト鍵を生成し、指紋を事前取得。
+- [x] USB 取り外し後の eMMC 起動、hostname gw0、Wi-Fi 自動接続、固定 IPv4、デフォルト経路。
+- [x] 事前取得した ED25519 指紋との一致、SSH、sudo -n id。
+- [x] zram 有効、IPv6 アドレスなし、有線 NIC DOWN。
+- [ ] 最終変更後の ISO 再ビルド・再導入（ホスト鍵生成の自動化、初期ブランチ名明示）。
+- [ ] DNS/HTTPS、forwarding、SSH 拒否条件、通常稼働環境での複数鍵の個別試験、Git 更新と nixos-rebuild。
+
+### 実測値
+
+| 項目 | 値 |
+|---|---|
+| NIC | wlan0 / enp3s0 |
+| eMMC | /dev/mmcblk1, 29.1 GiB |
+| root | ext4, 28 G 中 2.7 G 使用、24 G 空き（導入直後） |
+| ESP | vfat, 1022 M 中 55 M 使用 |
+| メモリ | 1.8 GiB 中 281 MiB 使用、1.5 GiB available（起動直後） |
+| zram | 約 929 MiB、使用 0 B |
+| EFI 変数 | 導入前 128 KiB 中 14 KiB 空き |
+
+### 試験で得た知見
+
+- Git リビジョンは SHA-1 (40 桁) と SHA-256 (64 桁) を許容し、検証用・ターゲット両方の git init で object-format を一致させる。SHA-256 の実機復元は成功。将来の remote fetch/rebase は別途検証。
+- swap 一覧は `swapon --show=NAME --noheadings --raw` と表示モードを明示する。swap なしでも終了コード 0 を確認。
+- Git の初期ブランチ名警告は非致命的。最終変更で初期ブランチを明示し、構造上の区切りを整理した。
+- LoaderSystemToken の EFI 変数書き込みは Input/output error (ignoring)。boot entry 0003 の作成と起動は成功。原因は未確定であり、EFI 変数の自動削除や変更は追加しない。
+- 初回起動前のターゲットにホスト鍵がなかったため、`ssh-keygen -A -f /mnt` で生成し ED25519 指紋を照合した。最終変更ではこの手順をインストーラーに追加。再導入での自動化検証は未実施。秘密鍵・PSK・実機の指紋そのものは記録しない。
+
+M1 の中核は実証済み。PR #12 のマージを一区切りとし、残りの受入検証は別作業で継続する。
+
 ## 残りの受入検証
 
 ### インストール直後
@@ -32,7 +73,7 @@ Minimal ISO から初代 LIVA (32 GB eMMC, 2 GB RAM, 64-bit UEFI) に NixOS を�
 ssh user1@192.168.1.7
 ```
 
-再構築による SSH ホスト鍵変更はローカルコンソールで指紋を確認してから信頼する。
+再構築による SSH ホスト鍵変更は、インストーラーが表示する指紋または信頼できるローカルコンソールの指紋を確認してから信頼する。
 
 gw0 上:
 
@@ -52,7 +93,7 @@ free -h
 swapon --show
 ```
 
-期待値: 無線 192.168.1.7/24、GW/DNS 192.168.1.1、有線 DHCP/IP なし、IPv6 と forwarding 無効、SSH は無線側の宅内 IPv4 から管理者鍵のみ、PSK ファイル root:root 0600、親ディレクトリ 0700。ファイアウォール設定と実際のサービス動作の双方を確認する。
+期待値: 無線 192.168.1.7/24、GW/DNS 192.168.1.1、有線 DHCP/IP なし、IPv6 と forwarding 無効、SSH は無線側の宅内 IPv4 から管理者鍵のみ、PSK ファイル wpa_supplicant:wpa_supplicant 0600、親ディレクトリ 0700（オフライン方式）。ファイアウォール設定と実際のサービス動作の双方を確認する。
 
 別鍵・パスワード・root SSH の拒否を確認。有線側拒否試験では隔離された試験リンクと一時的なテスト端末の経路を用い、宅内 LAN とのブリッジを作らない。拒否を単に経路不在と混同しない。秘密鍵・PSK をログやリポジトリへ出さない。
 
@@ -73,7 +114,7 @@ PR ブランチから導入した場合は、マージ済みであることを�
 優先度高（M1 完了判定に関係）:
 
 - 低メモリ・32GB eMMC 上での評価、ビルド、ESP 容量、GC と zram の実用性。
-- 永続 wpa_supplicant サービスが root 専用 Secrets を適切に扱い、再起動で接続できるか。生成設定・Nix Store・Git 履歴に PSK が露出しないこと。
+- 永続 wpa_supplicant の初回起動・自動接続は成功。再起動の繰り返し、生成設定・Nix Store・Git 履歴への PSK 非露出を検証する。
 - SSH の nftables ルールの評価と実際の拒否。転送無効を維持。
 - ディスク候補の安全判定（マウント、swap、device mapper、live ISO の実体）。破壊的操作は実機と隔離テストで確認。
 - 構文検証、固定入力による Nix 評価、ネットワーク/キャッシュ分岐の非破壊テストを CI 化する。

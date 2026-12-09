@@ -30,6 +30,7 @@
         (nixpkgs + "/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix")
         ./installer/iso.nix
         ./installer/live-network.nix
+        ./installer/offline-install.nix
       ];
     };
 

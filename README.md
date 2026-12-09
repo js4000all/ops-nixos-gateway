@@ -12,9 +12,9 @@ x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続
 
 `dist/gw-installer.iso` と `dist/gw-installer.iso.sha256` を生成する。Nix Store は named volume に保持する。ビルド対象は checkout の HEAD（未コミット変更は対象外）で、既存の flake.lock を使用する。
 
-既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は暫定的な汎用設定であり、実機での検証が必要。
+既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は初代 LIVA の実測に基づく gateway/hardware/liva.nix を使用する。初代 LIVA で eMMC 起動を確認済み。
 
-ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。現段階は ISO 生成と Live 起動の確認までが対象であり、オフライン用のディスク初期化・秘密情報設定・ローカル Git 構成の保存・インストール処理は未実装。既存 install.sh はネットワーク方式専用であり、この ISO のオフライン導入に使用しないこと。実機への書き込みはまだ行わない。
+ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。オフライン導入は gw0-install を使用する。既存 install.sh は旧ネットワーク方式専用。
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
@@ -36,9 +36,9 @@ WPA2 パスフレーズは非表示で入力する。導出した PSK は Live �
 
 2026-12-08 の実機検証では、手動で秘密ファイルの所有者を変更し、サービスに BindReadOnlyPaths=/run/gw0-secrets を追加した状態で Wi-Fi 認証、192.168.1.7/24、無線経由のデフォルト経路、user1 の SSH 接続と sudo -n id の成功を確認した。NixOS 26.05 の wpa_supplicant は専用ユーザーと RootDirectory によるサンドボックスを使用し、secretsFile 自体の bind mount は標準モジュールが生成している。今回の修正では所有権を設定し、userControlled を有効化するが一般ユーザーへの wpa_supplicant グループ付与は行わない。修正版 ISO で手動の chown、ディレクトリ作成、systemd override なしに sudo gw0-wifi から Wi-Fi 接続と user1 の SSH 接続まで成功した。SSH 経由の wpa_cli でも WPA2-PSK、wpa_state=COMPLETED、192.168.1.7 を確認済み。追加 bind mount は不要だった。
 
-接続待機中の初回 wpa_cli が制御ソケット未準備のためエラーを表示したが、その後接続確認に成功した。待機中の stderr を抑制し、待機メッセージとタイムアウト時の診断案内を追加した。また、標準の getty ヘルプを gw0 専用の Wi-Fi / SSH 案内に変更した。これら表示改善後の ISO 再ビルド・起動と SSH 拒否条件（別鍵、パスワード、root、有線側）は未検証。
+接続待機中の初回 wpa_cli が制御ソケット未準備のためエラーを表示したが、その後接続確認に成功した。待機中の stderr を抑制し、待機メッセージとタイムアウト時の診断案内を追加した。また、標準の getty ヘルプを gw0 専用の Wi-Fi / SSH 案内に変更した。後続のオフライン導入試験で Live 起動と複数の管理 PC からの SSH 接続を確認した。表示内容の個別確認と SSH 拒否条件（別鍵、パスワード、root、有線側）は未検証。
 
-通常稼働用の /var/lib/gateway-secrets/wifi は既存インストーラーでは root 所有となるため、後続のオフライン導入で専用サービスユーザーの読み取り権限を確保すること。
+通常稼働用の /var/lib/gateway-secrets/wifi は既存インストーラーでは root 所有となるため、オフライン導入ではターゲットのユーザー DB に基づく所有権設定と tmpfiles によって専用サービスユーザーの読み取り権限を確保する。
 
 ### ビルド・USB 起動時の注意
 
@@ -48,7 +48,27 @@ WPA2 パスフレーズは非表示で入力する。導出した PSK は Live �
 
 詳細な書き込み手順、障害切り分け、実測値、残項目は [ISO build and boot notes](docs/iso-build-notes.md) を参照。
 
-## 初期構築
+## オフライン導入（実験段階）
+
+初代 LIVA の実測値は GW0_UPLINK=wlan0、GW0_DOWNLINK=enp3s0、GW0_DISK=/dev/mmcblk1。実機に合わせ .env を設定し、SSID も指定する。ビルドは名前付き Git ブランチのコミット済み HEAD を使用する（完全な Git 履歴が必要）。秘密情報をコミットしないこと。ISO に履歴と生成した非秘密設定が含まれる。
+
+USB 起動後、コンソールで sudo gw0-wifi を実行し、管理 PC から SSH 接続する。まず非破壊検査を実施する。
+
+    sudo gw0-install --check
+
+**警告: 次のコマンドは確認後に対象 eMMC の全データを消去する。バックアップと対象デバイスの確認が必須。**
+
+    sudo gw0-install
+
+disko の事前生成スクリプトで GPT / ESP 1 GiB / ext4 root を構成する。Live の PSK をターゲットにコピーし、ターゲットのユーザー DB で所有権を設定する。クロージャをローカルストアへ転送後、nixos-install --system で導入する。ネットワークからのパッケージ取得や flake 評価は不要な設計。/etc/nixos には Git bundle と生成済み構成から gw0-local ブランチを復元する。試験ブランチから導入した場合はマージ後に origin/main を上流に変更する。
+
+インストーラーはターゲット内で SSH ホスト鍵を生成し、ED25519 公開鍵の指紋を表示する（実機で成功した手動手順を自動化、変更後の再導入は未検証）。完了後は /mnt/boot の EFI ファイルを確認し、表示された指紋を控え、電源を切って USB を外し再起動する。管理 PC で旧 Live ホスト鍵の登録を必要に応じて ssh-keygen -R 192.168.1.7 で削除し、新しい指紋を照合して接続する。失敗時は自動で再消去しない。/mnt とログを確認し、必要に応じ USB から再起動する。
+
+EFI 変数領域は実測 128 KiB 中空き 14 KiB。既存 Debian の Boot0000 / Boot0001 は旧 ESP を参照する。EFI 変数の自動削除は行わない。2026-12-09 の実機試験では LoaderSystemToken 書き込み時に I/O error（ignoring）が出たが、Linux Boot Manager の登録・優先順位変更・eMMC 起動に成功した。原因は未確定。詳細は [M1 status](docs/m1-status.md) を参照。
+
+## 初期構築（旧ネットワーク方式・参考）
+
+初代 LIVA では上記オフライン方式を優先する。旧方式のインストール完走は未確認。
 
 64-bit UEFI の NixOS Minimal ISO（LIVA ではテキストモード強制版）から起動し、有線を宅内 LAN に接続する。物理無線 NIC と有線 NIC が各1台、16 GiB 以上の非USB内蔵ディスクが1台必要。192.168.1.7 は予約済みであること。WPA2-PSK 対応 AP が必要。
 
@@ -110,4 +130,4 @@ SSID は現実装では ASCII 英数字・空白・ピリオド・アンダー�
 - git pull と nixos-rebuild build/switch を確認。
 - 失敗時はコンソールからロールバックまたは再構築。
 
-依存は ops-nixos-provisioner の lock を初期値としてコピーした独立構成。ディスク定義と Bootstrap の設計を同リポジトリから流用。M1 の実機検証は未完了。
+依存は ops-nixos-provisioner の lock を初期値としてコピーした独立構成。ディスク定義と Bootstrap の設計を同リポジトリから流用。M1 の中核（オフライン導入・eMMC 起動・SSH 管理）は実機確認済み。拒否条件、DNS/HTTPS、継続構成管理などの受入検証は残る。

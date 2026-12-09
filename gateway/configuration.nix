@@ -34,6 +34,16 @@
         extraInputRules = ''iifname "${config.myHost.uplinkInterface}" ip saddr 192.168.1.0/24 ip daddr 192.168.1.7 tcp dport 22 accept'';
       };
     };
+    # Resolve ownership using the installed system's account database at boot.
+    systemd.tmpfiles.rules = [
+      "d /var/lib/gateway-secrets 0700 wpa_supplicant wpa_supplicant -"
+      "z /var/lib/gateway-secrets/wifi 0600 wpa_supplicant wpa_supplicant -"
+    ];
+    systemd.services."wpa_supplicant-${config.myHost.uplinkInterface}" = {
+      after = [ "systemd-tmpfiles-setup.service" ];
+      requires = [ "systemd-tmpfiles-setup.service" ];
+      unitConfig.ConditionPathExists = "/var/lib/gateway-secrets/wifi";
+    };
     boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
     boot.loader.systemd-boot = { enable = true; configurationLimit = 3; };
     boot.loader.efi.canTouchEfiVariables = true;
@@ -57,7 +67,10 @@
       isNormalUser = true;
       extraGroups = [ "wheel" ];
       hashedPassword = "!";
-      openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air" ];
+      openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+MjlyskA+/zLGBcAdh4NiF0ZtikIZNvytQbV6blvTB Tough"
+      ];
     };
     security.sudo.wheelNeedsPassword = false;
     services.avahi.enable = false;
