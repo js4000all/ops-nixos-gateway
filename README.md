@@ -1,6 +1,6 @@
 # ops-nixos-gateway
 
-宅内エージェントクラスタの独立したゲートウェイ gw0 の構成。M1 は SSH 管理経路の確立まで完了。ルーティングと必要な NAT は M2 で実装する。DHCP/PXE は c0 が担当し、gw0 に DHCP/DNS サーバは搭載しない。M4 の隔離受入までクラスタを接続して運用しないこと。
+宅内エージェントクラスタの独立したゲートウェイ gw0 の構成。M1 は SSH 管理経路の確立まで完了。ルーティングと Internet 向け送信元 NAT は M2 で実装する。宅内ルータにクラスタ LAN (10.10.0.0/24) 宛ての静的経路を設定する。DHCP/PXE は c0 が担当し、gw0 に DHCP/DNS サーバは搭載しない。M4 の隔離受入までクラスタを接続して運用しないこと。
 
 現在の進捗・残項目: [M1 status](docs/m1-status.md)。後続計画: [Gateway roadmap](docs/roadmap.md)。目標設計: [gw0 基本設計](docs/gateway-design.md)。
 
