@@ -18,7 +18,10 @@
       nameservers = [ "192.168.1.1" ];
       interfaces = {
         ${config.myHost.uplinkInterface} = { useDHCP = false; ipv4.addresses = [{ address = "192.168.1.7"; prefixLength = 24; }]; };
-        ${config.myHost.downlinkInterface}.useDHCP = false;
+        ${config.myHost.downlinkInterface} = {
+          useDHCP = false;
+          ipv4.addresses = [{ address = "10.10.0.1"; prefixLength = 24; }];
+        };
       };
       wireless = {
         enable = true;
