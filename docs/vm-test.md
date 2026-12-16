@@ -8,13 +8,17 @@ WSL 側で `ls -l /dev/kvm`、`grep -m1 -oE 'vmx|svm' /proc/cpuinfo`、`free -h`
 
 ```sh
 docker compose -f compose.yaml -f compose.vm-test.yaml run --rm --entrypoint sh build -c 'ls -l /dev/kvm; test -r /dev/kvm && test -w /dev/kvm'
-docker compose -f compose.yaml -f compose.vm-test.yaml run --rm build build .#checks.x86_64-linux.gateway-boundary -L
+docker compose -f compose.yaml -f compose.vm-test.yaml run --rm build build path:.#checks.x86_64-linux.gateway-boundary -L
 ```
 
-Linux/Nix ホストから直接実行する場合は `nix build .#checks.x86_64-linux.gateway-boundary -L`。KVM が使えない場合はまず環境を調査し、TCG 対応は別途検討する。privileged は付与しない。Nix の system-features に kvm が必要なら実際の KVM 動作を確認後に設定する。
+Linux/Nix ホストから直接実行する場合は `nix build path:.#checks.x86_64-linux.gateway-boundary -L`。KVM が使えない場合はまず環境を調査し、TCG 対応は別途検討する。privileged は付与しない。Nix の system-features に kvm が必要なら実際の KVM 動作を確認後に設定する。
+
+SHA-256 形式の Git リポジトリはコンテナ内 Nix 2.28.5 の Git 入力処理で読み込めないため、path: 形式を使用する。作業ツリーを入力にするので、秘密情報や不要な生成物を含めない。
+
+2026-12-16: Tough の標準 WSL2 カーネルで kmod 導入後に sudo modprobe kvm_amd が成功し、/dev/kvm が生成された。Compose コンテナ内 root から読み書き可能。path: 形式で Nix 評価が進み、初回は Python 型チェックで失敗したため None チェックを追加した。VM 起動自体は未確認。
 
 ## 受入
 
 初版は正常起動、双方向の拒否とカウンター、詐称、正常 reload、実際の nft ローダーへの異常入力による reload/start 失敗、stop、復旧を試験する。異常入力は VM 内の runtime ファイルだけに注入する。実機で実施しない。
 
-未実施: Nix 評価・VM 起動・KVM 動作確認・実機構成の切り出し前後の同一性確認。連続送信による起動/切替中の非流出、受信側キャプチャ、再起動・世代切替試験は初版に含まれず、追加してから PR #23 の受入を確定する。結果を記録してから派生 PR を #23 に統合する。
+未完了: Nix ビルド・VM 起動・KVM による実際の VM 実行・実機構成の切り出し前後の同一性確認。連続送信による起動/切替中の非流出、受信側キャプチャ、再起動・世代切替試験は初版に含まれず、追加してから PR #23 の受入を確定する。結果を記録してから派生 PR を #23 に統合する。
