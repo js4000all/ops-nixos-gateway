@@ -21,8 +21,12 @@ SHA-256 形式の Git リポジトリはコンテナ内 Nix 2.28.5 の Git 入�
 
 初版は正常起動、双方向の拒否とカウンター、詐称、正常 reload、実際の nft ローダーへの異常入力による reload/start 失敗、stop、復旧を試験する。異常入力は VM 内の runtime ファイルだけに注入する。実機で実施しない。
 
-未完了: KVM アクセラレーションの実使用確認、実機構成の切り出し前後の同一性確認。第2版では両端の ICMP echo request 連続送信（0.1 秒間隔）と両端 tcpdump による非流出確認、正常 reload/stop/start、VM の shutdown/start、specialisation への test 切替・同一構成再適用・元構成復帰を追加した。各端末で送信10件以上、反対側からの受信0件、カーネル capture drop 0 を要求する。第2版は未実行。サンプリング試験であり、全瞬間の非流出を数学的に保証するものではない。初回コールドブート前からの送信およびブートローダー経由の永続世代切替は未試験。追加試験の合格後に PR #23 の受入を確定する。結果を記録してから派生 PR を #23 に統合する。
+未完了: KVM アクセラレーションの実使用確認、実機構成の切り出し前後の同一性確認。第2版では両端の ICMP echo request 連続送信（0.1 秒間隔）と両端 tcpdump による非流出確認、正常 reload/stop/start、VM の shutdown/start、specialisation への test 切替・同一構成再適用・元構成復帰を追加した。各端末で送信10件以上、反対側からの受信0件、カーネル capture drop 0 を要求する。第2版は 2026-12-16 に Tough で合格（試験対象先端 9bb884dea4ecc1d7d7862af65a3e90dad68cfe658b4c75feedded89c4adc7a59、運用者提供ログ、test script finished in 286.40s、終了コード 0、endpoint capture and post-transition regression 完了、3 VM cleanup 正常）。両端の送信10件以上・禁止受信0件・capture drop 0 の各 assertion を通過。サンプリング試験であり、全瞬間の非流出を数学的に保証するものではない。初回コールドブート前からの送信およびブートローダー経由の永続世代切替は未試験。追加試験は合格済み。実機構成の同一性と残存する実機受入を確認して PR #23 の受入を確定する。結果を記録してから派生 PR を #23 に統合する。
 
 ## 実機構成の同一性確認
 
 実機への適用は不要。gw0 の既存 /etc/nixos にあるローカル hardware/network/boot 設定を変えず、PR #23 の先端と PR #24 の先端の各構成について同じ flake.lock とローカル設定で `nix eval --raw path:.#nixosConfigurations.gw0.config.system.build.toplevel.drvPath` を比較する。別の作業コピーを使い、秘密情報はコピー・コミットしない。drvPath が一致しなければ差分を調査し、同一性を確認するまでマージしない。実機に switch/test しない。
+
+### KVM 自動ロード
+
+Tough の systemd 有効な Debian WSL2 で `echo kvm_amd | sudo tee /etc/modules-load.d/kvm.conf` を設定。2026-12-16 16:26 JST に Windows 側の `wsl --shutdown` 後の再起動で kvm_amd/kvm/irqbypass、/dev/kvm (root:root 0600)、systemd-modules-load.service の終了コード 0 を確認。再起動後の第2版 VM 試験も合格。デバイス権限は変更不要。QEMU が実際に KVM acceleration を使用したかは提供ログから未確定。
