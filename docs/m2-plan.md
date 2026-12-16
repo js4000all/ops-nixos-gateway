@@ -45,7 +45,7 @@ gw0 は Wi-Fi の 192.168.1.7/24 に管理経路と 192.168.1.1 へのデフォ�
 
 ## PR 2 の受入
 
-PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代差なし、運用者報告）。PR 2 は独立した inet gw-boundary テーブルを追加し、既存 nixos-fw の input を維持する。source_guard は prerouting で詐称を拒否し、forward は例外なしで drop する。nftables.service の標準ロード・削除処理の前後に sysctl を追加する。ビルド・実機検証は未実施。
+PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代差なし、運用者報告）。PR 2 は独立した inet gw-boundary テーブルを追加し、既存 nixos-fw の input を維持する。source_guard は prerouting で詐称を拒否し、forward は例外なしで drop する。nftables.service の標準ロード・削除処理の前後に sysctl を追加する。ビルドと通常系の実機検証は実施済み。障害系は派生 VM テスト PR で検証するまで保留する。
 
 1. PR 1 と同様に c0 を外し、両管理鍵と復旧経路を確認する。README の path: 手順で build してから適用する。
 2. `systemctl cat nftables.service` で ExecStartPre が転送停止、ExecStartPost の最後が転送有効化、ExecReload の最初と最後が停止・有効化、ExecStop の最初が停止であることを確認する。ExecStopPost も転送を停止する。
@@ -55,6 +55,24 @@ PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代�
 6. ロード失敗・停止試験は通常の宅内 Wi-Fi から切り離した環境で、復旧可能なコンソールを用意して行う。nftables 停止は既存 input 保護も削除するため、通常稼働中の Wi-Fi SSH 経由では実施しない。使い捨て VM 等で不正なロード入力を用意し、reload/start の失敗時および stop 時に転送 0 であること、禁止通信が通過しないことを確認する。元の構成に復旧し、正常ロード後に転送 1 を再確認する。
 
 本 PR は管理元許可、静的経路、NAT、Internet 許可、永続遮断操作を導入しない。手動の nft 操作や sysctl 変更は通常運用の対象外とし、境界を変更できる root 権限は人間の管理下に置く。
+
+## PR #23 実機試験記録（2026-12-13〜16）
+
+対象実装コミット a4339c98a6df9e005590318d0823db69f962f695772f1f465bbe294f26b78290、初回試験構成 /nix/store/k8frrq3r12m9b09g59d3k77n1srjl3ki-nixos-system-gw0-26.05.20261102.7dcdd87。以下は運用者提供ログによる。12/16 の正確な稼働世代は未採取。
+
+| 項目 | 結果 |
+|---|---|
+| build / test | 12/13 成功。nftables reload の全5処理成功、転送1、失敗 unit 0。生成 unit の start/stop 順序も確認。 |
+| 有線→宅内・外部 | m0 10.10.0.10 から各2 ICMP、応答0、forward drop +4 (336 bytes)。 |
+| 宅内→有線 | Air から5 ICMP、応答0、forward +5 (420 bytes)、enp3s0 capture 0。 |
+| 詐称 | m0 192.0.2.10 から1 ICMP、source_guard +1 (84 bytes)。Air 10.10.0.250 から3 ICMP、+3 (252 bytes)。応答0。一時アドレス削除済み。 |
+| 有線側大量 drop | DHCP 要求を観測、MAC が m0 と一致。m0 の DHCP を無効化。過去の全 drop の内訳は未確定。m0 のリンクは不安定。 |
+| 一時 SSH | Air 192.168.1.104→m0 TCP/22 と応答のみ runtime 許可。SSH_CONNECTION で NAT なしを確認。宅内ルータに 10.10.0.10/32 via 192.168.1.7 を設定（永続、Air の個別経路残存有無は未確認）。 |
+| 有線非流出 | 一時 SSH 許可中、m0 から宅内ルータ・1.1.1.3 各3 ICMP、応答0、forward +6 (504 bytes)、wlan0 送信方向 capture/filter/kernel drop 全0。 |
+| 管理回帰 | Air 新規 SSH/sudo 成功、remote/direct forwarding 拒否。Tough は運用者判断で省略。gw0 DNS 成功、HTTPS 200。 |
+| 明示 reload | 12/16 06:00:23 UTC、転送0→ロード成功→1、一時 SSH 2ルール消去、forward default drop、失敗 unit 0、m0 SSH timeout。 |
+
+保留: start/reload 失敗・stop・復旧時の転送停止と非流出、起動/切替中の連続観測は隔離 VM で検証する。永続適用・再起動・同一構成再適用の実機確認、IPv6 状態・有線から gw0 自身への SSH 拒否の今回の回帰確認は未記録。Tough の回帰省略を明記。PR #23 は open のまま、派生 PR の試験合格・統合と残る実機受入までマージしない。c0 は移設しない。宅内ルータの試験用 /32 は当面維持するが正式構成ではない。VM 試験は実機と共通の境界実装を使用し、Tough の WSL2/Compose で KVM 可否を確認する。
 
 ## 後続 PR と M4 の受入
 
