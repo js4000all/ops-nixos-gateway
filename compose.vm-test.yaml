@@ -1,0 +1,6 @@
+# Optional override for a Linux Docker host with usable KVM.
+services:
+  build:
+    devices:
+      - /dev/kvm:/dev/kvm
+    entrypoint: ["nix"]

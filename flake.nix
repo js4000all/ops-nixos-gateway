@@ -34,6 +34,10 @@
       ];
     };
 
+    checks.x86_64-linux.gateway-boundary = import ./tests/boundary.nix {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+    };
+
     # Use the exact disko input pinned by flake.lock during installation.
     packages.x86_64-linux.disko = disko.packages.x86_64-linux.disko;
   };
