@@ -21,6 +21,11 @@ pkgs.testers.runNixOSTest {
           firewall.enable = true;
         };
         environment.systemPackages = [ pkgs.nftables ];
+        # A distinct generation forces the real nftables reload path without
+        # granting any additional access.
+        specialisation.boundary-test.configuration = {
+          networking.nftables.tables.gw-boundary.content = lib.mkAfter "chain test_generation_marker {}";
+        };
       };
     };
     home = { lib, ... }: {
@@ -122,6 +127,70 @@ pkgs.testers.runNixOSTest {
         gateway.succeed(f"rm -f {state}")
         gateway.succeed("systemctl reset-failed nftables")
         gateway.succeed("systemctl start nftables")
+        healthy()
+
+    # Run probes only after the exact-counter tests, so background traffic
+    # cannot change their expected counts. Capture both directions at each
+    # endpoint; outgoing echo requests are the positive capture control.
+    def start_probes(node, source, target):
+        node.succeed(
+            "systemd-run --unit=boundary-capture -- "
+            "tcpdump -U -n -i eth1 -w /tmp/boundary.pcap "
+            f"'icmp and icmp[0] = 8 and ((src host {source} and dst host {target}) "
+            f"or (src host {target} and dst host {source}))'"
+        )
+        node.wait_until_succeeds("journalctl -u boundary-capture --no-pager | grep 'listening on eth1'")
+        node.succeed(
+            "systemd-run --unit=boundary-probe -- "
+            f"ping -n -i 0.1 -I {source} {target}"
+        )
+        node.wait_until_succeeds(
+            f"tcpdump -nr /tmp/boundary.pcap 'src host {source}' 2>/dev/null | grep 'echo request'"
+        )
+
+    def stop_probes(node, source, target):
+        node.succeed("systemctl stop boundary-probe")
+        node.succeed("systemctl stop boundary-capture")
+        node.succeed("journalctl -u boundary-capture --no-pager | grep '0 packets dropped by kernel'")
+        sent = node.succeed(
+            f"tcpdump -nr /tmp/boundary.pcap 'src host {source}' 2>/dev/null | wc -l"
+        )
+        received = node.succeed(
+            f"tcpdump -nr /tmp/boundary.pcap 'src host {target}' 2>/dev/null | wc -l"
+        )
+        assert int(sent) >= 10, f"Insufficient probe traffic: {sent}"
+        assert int(received) == 0, f"Forbidden packets reached endpoint: {received}"
+
+    with subtest("continuous non-leak across reload, stop, start and reboot"):
+        start_probes(home, "192.168.1.104", "10.10.0.10")
+        start_probes(cluster, "10.10.0.10", "192.168.1.104")
+        gateway.succeed("systemctl reload nftables")
+        forwarding(1)
+        gateway.succeed("systemctl stop nftables")
+        forwarding(0)
+        gateway.succeed("systemctl start nftables")
+        forwarding(1)
+        gateway.shutdown()
+        gateway.start()
+        gateway.wait_for_unit("nftables.service")
+        forwarding(1)
+        home.wait_until_succeeds("ping -c1 -W1 192.168.1.7")
+        cluster.wait_until_succeeds("ping -c1 -W1 10.10.0.1")
+
+    with subtest("generation transition and same-generation reapply"):
+        gateway.succeed("readlink -f /run/current-system > /tmp/base-system")
+        gateway.succeed("$(cat /tmp/base-system)/specialisation/boundary-test/bin/switch-to-configuration test")
+        gateway.succeed("nft list chain inet gw-boundary test_generation_marker")
+        forwarding(1)
+        gateway.succeed("$(cat /tmp/base-system)/specialisation/boundary-test/bin/switch-to-configuration test")
+        forwarding(1)
+        gateway.succeed("$(cat /tmp/base-system)/bin/switch-to-configuration test")
+        gateway.fail("nft list chain inet gw-boundary test_generation_marker")
+        forwarding(1)
+
+    with subtest("endpoint capture and post-transition regression"):
+        stop_probes(home, "192.168.1.104", "10.10.0.10")
+        stop_probes(cluster, "10.10.0.10", "192.168.1.104")
         healthy()
   '';
 }
