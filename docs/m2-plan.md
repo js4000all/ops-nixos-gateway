@@ -43,6 +43,65 @@ gw0 は Wi-Fi の 192.168.1.7/24 に管理経路と 192.168.1.1 へのデフォ�
 3. 試験端末から 10.10.0.1:22 に接続を試みる。次に試験端末にだけ 192.168.1.7/32 via 10.10.0.1 の経路を追加し、192.168.1.7:22 にも試行する。端末の経路と gw0 側の有線パケットキャプチャで、各 TCP SYN が gw0 に到達したことを確認する。SSH ハンドシェイクが成立せず、gw0 から SYN-ACK が出ないことを確認する。経路不達、ARP 不達、クライアント側の鍵エラーだけでは合格にしない。
 4. 両管理端末から Wi-Fi の新規 SSH/sudo を確認し、README の remote/direct TCP forwarding 負試験を行う。gw0 自身の IPv4 DNS/HTTPS も確認する。再起動後にアドレス、転送無効、有線拒否、Wi-Fi 管理回帰を再確認する。異常時は試験リンクを切り離し、README の既知良好な世代へ復旧する。
 
+## PR 2 の受入
+
+PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代差なし、運用者報告）。PR 2 は独立した inet gw-boundary テーブルを追加し、既存 nixos-fw の input を維持する。source_guard は prerouting で詐称を拒否し、forward は例外なしで drop する。nftables.service の標準ロード・削除処理の前後に sysctl を追加する。ビルドと通常系の実機検証は実施済み。障害系は派生 PR #24 の VM 試験で合格し、PR #23 に統合済み。最終実機受入も合格済み（後述の省略・未確認事項を除く）。
+
+1. PR 1 と同様に c0 を外し、両管理鍵と復旧経路を確認する。README の path: 手順で build してから適用する。
+2. `systemctl cat nftables.service` で ExecStartPre が転送停止、ExecStartPost の最後が転送有効化、ExecReload の最初と最後が停止・有効化、ExecStop の最初が停止であることを確認する。ExecStopPost も転送を停止する。
+3. `sysctl net.ipv4.ip_forward` が 1、`sudo nft list table inet gw-boundary` で source_guard と forward の policy drop（source_guard 自体は accept）およびカウンターを確認する。IPv6 無効、既存 Wi-Fi SSH/sudo、有線 SSH 拒否、SSH forwarding 拒否、gw0 自身の DNS/HTTPS を再確認する。
+4. 隔離端末から gw0 経由で宅内・外部宛ての転送を試み、forward の drop カウンター増加と Wi-Fi 側への非流出を確認する。逆方向は管理端末に一時的な試験端末宛て /32 経路を設け、同様に確認して経路を削除する。送信元不整合の試験は隔離環境で行い、source_guard の該当カウンターが増えることを確認する。
+5. `sudo systemctl reload nftables` の成功後に転送 1 と同じ拒否動作を確認する。再起動、同一構成の再適用、世代切替でも確認する。sysctl の再適用が転送を 0 に戻す場合は安全側の不合格として記録する。
+6. ロード失敗・停止試験は通常の宅内 Wi-Fi から切り離した環境で、復旧可能なコンソールを用意して行う。nftables 停止は既存 input 保護も削除するため、通常稼働中の Wi-Fi SSH 経由では実施しない。使い捨て VM 等で不正なロード入力を用意し、reload/start の失敗時および stop 時に転送 0 であること、禁止通信が通過しないことを確認する。元の構成に復旧し、正常ロード後に転送 1 を再確認する。
+
+本 PR は管理元許可、静的経路、NAT、Internet 許可、永続遮断操作を導入しない。手動の nft 操作や sysctl 変更は通常運用の対象外とし、境界を変更できる root 権限は人間の管理下に置く。
+
+## PR #23 実機試験記録（2026-12-13〜16）
+
+対象実装コミット a4339c98a6df9e005590318d0823db69f962f695772f1f465bbe294f26b78290、初回試験構成 /nix/store/k8frrq3r12m9b09g59d3k77n1srjl3ki-nixos-system-gw0-26.05.20261102.7dcdd87。以下は運用者提供ログによる。12/16 の正確な稼働世代は未採取。
+
+| 項目 | 結果 |
+|---|---|
+| build / test | 12/13 成功。nftables reload の全5処理成功、転送1、失敗 unit 0。生成 unit の start/stop 順序も確認。 |
+| 有線→宅内・外部 | m0 10.10.0.10 から各2 ICMP、応答0、forward drop +4 (336 bytes)。 |
+| 宅内→有線 | Air から5 ICMP、応答0、forward +5 (420 bytes)、enp3s0 capture 0。 |
+| 詐称 | m0 192.0.2.10 から1 ICMP、source_guard +1 (84 bytes)。Air 10.10.0.250 から3 ICMP、+3 (252 bytes)。応答0。一時アドレス削除済み。 |
+| 有線側大量 drop | DHCP 要求を観測、MAC が m0 と一致。m0 の DHCP を無効化。過去の全 drop の内訳は未確定。m0 のリンクは不安定。 |
+| 一時 SSH | Air 192.168.1.104→m0 TCP/22 と応答のみ runtime 許可。SSH_CONNECTION で NAT なしを確認。宅内ルータに 10.10.0.10/32 via 192.168.1.7 を設定（永続、Air の個別経路残存有無は未確認）。 |
+| 有線非流出 | 一時 SSH 許可中、m0 から宅内ルータ・1.1.1.3 各3 ICMP、応答0、forward +6 (504 bytes)、wlan0 送信方向 capture/filter/kernel drop 全0。 |
+| 管理回帰 | Air 新規 SSH/sudo 成功、remote/direct forwarding 拒否。Tough は運用者判断で省略。gw0 DNS 成功、HTTPS 200。 |
+| 明示 reload | 12/16 06:00:23 UTC、転送0→ロード成功→1、一時 SSH 2ルール消去、forward default drop、失敗 unit 0、m0 SSH timeout。 |
+
+## PR #24 VM 試験の統合（2026-12-16）
+
+[VM 試験記録](vm-test.md) を参照。Tough の WSL2/Compose で初版 130.60 秒、第2版 286.40 秒、双方終了コード 0。正常系、詐称、reload/start 失敗、stop、復旧、連続 ICMP 非流出、VM 再起動、specialisation 切替・再適用・復帰に合格。共通モジュール切り出し前後の実機 toplevel drvPath 一致。PR #24 は 59eeef3895353d3748ebbe897bab71f100ef958cd96ff3c9293b5637a1a0b9da で統合され、受入済みの #24 最終コミット 681dc3a899ef57f8b5cd48cce5b687a639d8342de697ac74e0f7f79457233d27 と全 blob のパス・SHA が一致することを確認。
+
+障害試験の実機再実施は不要。KVM acceleration の実使用、初回コールドブート前からの連続観測、ブートローダー経由の永続世代切替は未確認。起動中の連続観測は M4 の総合受入にも残す。
+
+## PR #23 残存実機受入
+
+- c0 は移設せず、隔離試験端末のみを使用。既知良好な旧世代と復旧 USB を確保し、GC しない。宅内ルータの試験用 /32 は当面維持する。
+- 統合構成を build、永続 switch。同一構成の再適用、再起動後に転送 1、境界ルール、IPv4 アドレス/経路、IPv6 無効、失敗 unit 0 を確認。稼働世代と永続プロファイルを記録。
+- Air の新規 SSH/sudo、remote/direct forwarding 拒否、gw0 の DNS/HTTPS、m0 への転送拒否、有線から gw0 の両 IPv4 宛て SSH 拒否を最終確認。負試験は到達した SYN と応答なしを観測。Tough の実機管理回帰は前回省略であり、今回も未実施なら省略を明記する。
+- 既に合格した実機詐称・非流出の詳細試験と VM 障害試験を繰り返さない。残項目が合格し記録されるまで #23 は main にマージしない。
+
+
+## PR #23 最終実機受入結果（2026-12-16）
+
+運用者提供ログによる。統合後の試験対象 8d2324be5d59bcc810a4de492074598f30deb735e6f3afd302df6adffff35139、実機ローカル試験コミット 8662f9a。リモートブランチへ直接切替すると hardware-configuration.nix が欠落して評価失敗したため、gw0-local から test-m2-pr23 を作成し試験対象へ rebase して復旧。実機固有設定の保持元は gw0-local とし、ローカルコミットを push しない。
+
+| 項目 | 実測結果 |
+|---|---|
+| build | 成功。試験適用中の /nix/store/k8frrq3r12m9b09g59d3k77n1srjl3ki-nixos-system-gw0-26.05.20261102.7dcdd87 と一致。 |
+| 永続 switch | Generation 4 → 5（08:04:09 UTC）。current-system と system profile が一致、転送1、境界ルール維持、失敗 unit 0。旧世代1〜4残存。 |
+| 同一構成再適用 | Generation 5 のまま、転送1、失敗 unit 0。 |
+| 再起動 | 08:06:59〜08:07:00 UTC nftables 起動、転送0→1、成功。booted/current/profile 全一致、enp3s0 10.10.0.1/24、wlan0 192.168.1.7/24、default via 192.168.1.1、IPv6 アドレスなし、境界ルール既定、失敗 unit 0。 |
+| Air 管理 | 新規 SSH/sudo 成功、remote/direct forwarding 拒否、m0 SSH timeout。 |
+| gw0 外部疎通 | cache.nixos.org IPv4 DNS 成功、HTTPS HTTP/2 200。 |
+| m0 から gw0 の両 IPv4 宛て SSH | 10.10.0.1:22 と 192.168.1.7:22 の各 SYN 5件が enp3s0 に到達（11:51:47〜11:52:10 UTC）、キャプチャに応答なし、双方 timeout。 |
+
+判定: 予定した最終実機試験と VM 試験、実機構成同一性は合格。Tough からの管理 SSH 回帰は運用者判断で省略。KVM acceleration 実使用、初回コールドブート前からの連続観測、実機ブートメニューによる旧世代起動は未確認。実機再起動後の正常状態は確認済みであり、起動中の連続観測と物理境界の総合検証は M4 に残す。試験用 /32 経路の整理は次工程で実施。c0 は移設しない。PR #23 は main へのマージレビュー可能。マージ後は gw0-local を origin/main へ rebase し、同一構成の再適用を確認する。
+
 ## 後続 PR と M4 の受入
 
 | 試験 | 合格条件 |

@@ -126,6 +126,18 @@ main を正本とし、gw0-local に実機固有設定のコミットを保持�
 
 競合や取得エラー時は停止し、解消または git rebase --abort を行う。実機固有設定の差分が意図どおりであることを確認する。
 
+未マージ PR の実機試験では、リモートブランチへ直接切り替えない（実機固有設定が欠落する）。gw0-local から新しいローカル試験ブランチを作り、試験対象へ rebase する。作業ツリーが clean であることを確認してから実施する。例:
+
+    sudo git fetch origin
+    sudo git switch -c test-m2-pr23 gw0-local
+    sudo git rebase origin/feat/m2-closed-forward-boundary
+    sudo git log --oneline origin/feat/m2-closed-forward-boundary..HEAD
+    sudo git diff --stat origin/feat/m2-closed-forward-boundary HEAD
+    sudo nixos-rebuild build --flake path:/etc/nixos#gw0
+
+試験ブランチはローカル専用とし、push しない。合格して PR が main にマージされた後は gw0-local を origin/main へ rebase し、実機固有設定が維持されることを確認する。今後の境界制御の変更は原則として [VM 試験](docs/vm-test.md) を先行する。
+
+
 ### ビルド・適用
 
 2026-12-09 の実機検証では SHA-256 Git リポジトリの fetch/rebase は成功したが、通常の Flake 参照は Nix 内部の libgit2 が SHA-256 に対応せず失敗した。明示的な path: 参照では build/switch とも成功した。

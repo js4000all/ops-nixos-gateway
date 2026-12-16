@@ -1,6 +1,6 @@
 { config, lib, pkgs, ... }:
 {
-  imports = [ ../hardware-configuration.nix ../network-local.nix ../boot-local.nix ];
+  imports = [ ./boundary.nix ../hardware-configuration.nix ../network-local.nix ../boot-local.nix ];
   options.myHost = {
     uplinkInterface = lib.mkOption { type = lib.types.str; };
     downlinkInterface = lib.mkOption { type = lib.types.str; };
@@ -47,7 +47,6 @@
       requires = [ "systemd-tmpfiles-setup.service" ];
       unitConfig.ConditionPathExists = "/var/lib/gateway-secrets/wifi";
     };
-    boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
     boot.loader.systemd-boot = { enable = true; configurationLimit = 3; };
     boot.loader.efi.canTouchEfiVariables = true;
     hardware.enableRedistributableFirmware = true;
