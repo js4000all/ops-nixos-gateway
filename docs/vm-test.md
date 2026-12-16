@@ -21,11 +21,19 @@ SHA-256 形式の Git リポジトリはコンテナ内 Nix 2.28.5 の Git 入�
 
 初版は正常起動、双方向の拒否とカウンター、詐称、正常 reload、実際の nft ローダーへの異常入力による reload/start 失敗、stop、復旧を試験する。異常入力は VM 内の runtime ファイルだけに注入する。実機で実施しない。
 
-未完了: KVM アクセラレーションの実使用確認、実機構成の切り出し前後の同一性確認。第2版では両端の ICMP echo request 連続送信（0.1 秒間隔）と両端 tcpdump による非流出確認、正常 reload/stop/start、VM の shutdown/start、specialisation への test 切替・同一構成再適用・元構成復帰を追加した。各端末で送信10件以上、反対側からの受信0件、カーネル capture drop 0 を要求する。第2版は 2026-12-16 に Tough で合格（試験対象先端 9bb884dea4ecc1d7d7862af65a3e90dad68cfe658b4c75feedded89c4adc7a59、運用者提供ログ、test script finished in 286.40s、終了コード 0、endpoint capture and post-transition regression 完了、3 VM cleanup 正常）。両端の送信10件以上・禁止受信0件・capture drop 0 の各 assertion を通過。サンプリング試験であり、全瞬間の非流出を数学的に保証するものではない。初回コールドブート前からの送信およびブートローダー経由の永続世代切替は未試験。追加試験は合格済み。実機構成の同一性と残存する実機受入を確認して PR #23 の受入を確定する。結果を記録してから派生 PR を #23 に統合する。
+未確認: KVM アクセラレーションの実使用。第2版では両端の ICMP echo request 連続送信（0.1 秒間隔）と両端 tcpdump による非流出確認、正常 reload/stop/start、VM の shutdown/start、specialisation への test 切替・同一構成再適用・元構成復帰を追加した。各端末で送信10件以上、反対側からの受信0件、カーネル capture drop 0 を要求する。第2版は 2026-12-16 に Tough で合格（試験対象先端 9bb884dea4ecc1d7d7862af65a3e90dad68cfe658b4c75feedded89c4adc7a59、運用者提供ログ、test script finished in 286.40s、終了コード 0、endpoint capture and post-transition regression 完了、3 VM cleanup 正常）。両端の送信10件以上・禁止受信0件・capture drop 0 の各 assertion を通過。サンプリング試験であり、全瞬間の非流出を数学的に保証するものではない。初回コールドブート前からの送信およびブートローダー経由の永続世代切替は未試験。追加試験は合格済み。実機構成の同一性も確認済み。残存する実機受入は PR #23 で実施する。結果を記録してから派生 PR を #23 に統合する。
 
 ## 実機構成の同一性確認
 
 実機への適用は不要。gw0 の既存 /etc/nixos にあるローカル hardware/network/boot 設定を変えず、PR #23 の先端と PR #24 の先端の各構成について同じ flake.lock とローカル設定で `nix eval --raw path:.#nixosConfigurations.gw0.config.system.build.toplevel.drvPath` を比較する。別の作業コピーを使い、秘密情報はコピー・コミットしない。drvPath が一致しなければ差分を調査し、同一性を確認するまでマージしない。実機に switch/test しない。
+
+2026-12-16 gw0 実測（運用者提供ログ）: PR #23 の 59a021e9a322515752d584612d78b589ec749c3eabb42ef34fc0ee4bbabaeb8c と PR #24 の f05ae5cb822bd85de14a47af14642c8a7f5490d13c1c35a2af2596e778c874c9 を root 権限で別々に checkout。既存の hardware-configuration.nix、network-local.nix、boot-local.nix のみを両方にコピー。flake.lock の diff は空。双方の nix eval 結果は以下と一致し、cmp による判定は PASS: identical system derivation。
+
+```text
+/nix/store/cja0x90y651bpc2nw83jpcg5ik6305fv-nixos-system-gw0-26.05.20261102.7dcdd87.drv
+```
+
+実機への適用・再起動なし。共通モジュール化の同一性条件は合格。以後の文書のみの変更は試験コードを変更しない。
 
 ### KVM 自動ロード
 
