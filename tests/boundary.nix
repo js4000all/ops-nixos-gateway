@@ -56,11 +56,12 @@ pkgs.testers.runNixOSTest {
     def counter(chain, pattern):
         rules = gateway.succeed(f"nft list chain inet gw-boundary {chain}")
         line = next(line for line in rules.splitlines() if pattern in line)
-        return int(re.search(r"counter packets (\d+)", line).group(1))
+        match = re.search(r"counter packets (\d+)", line)
+        assert match is not None, f"Missing packet counter: {line}"
+        return int(match.group(1))
 
     def blocked(check_counter=False):
         if check_counter:
-            before = counter("forward", "counter packets")
             # The first counter belongs to invalid; inspect the final drop instead.
             rules = gateway.succeed("nft list chain inet gw-boundary forward")
             before = int(re.findall(r"counter packets (\d+)", rules)[-1])
