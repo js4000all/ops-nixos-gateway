@@ -45,7 +45,7 @@ gw0 は Wi-Fi の 192.168.1.7/24 に管理経路と 192.168.1.1 へのデフォ�
 
 ## PR 2 の受入
 
-PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代差なし、運用者報告）。PR 2 は独立した inet gw-boundary テーブルを追加し、既存 nixos-fw の input を維持する。source_guard は prerouting で詐称を拒否し、forward は例外なしで drop する。nftables.service の標準ロード・削除処理の前後に sysctl を追加する。ビルドと通常系の実機検証は実施済み。障害系は派生 VM テスト PR で検証するまで保留する。
+PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代差なし、運用者報告）。PR 2 は独立した inet gw-boundary テーブルを追加し、既存 nixos-fw の input を維持する。source_guard は prerouting で詐称を拒否し、forward は例外なしで drop する。nftables.service の標準ロード・削除処理の前後に sysctl を追加する。ビルドと通常系の実機検証は実施済み。障害系は派生 PR #24 の VM 試験で合格し、PR #23 に統合済み。残る実機受入を実施する。
 
 1. PR 1 と同様に c0 を外し、両管理鍵と復旧経路を確認する。README の path: 手順で build してから適用する。
 2. `systemctl cat nftables.service` で ExecStartPre が転送停止、ExecStartPost の最後が転送有効化、ExecReload の最初と最後が停止・有効化、ExecStop の最初が停止であることを確認する。ExecStopPost も転送を停止する。
@@ -72,7 +72,19 @@ PR 1 は実機受入済み（PR #22 マージ後の main の再適用で世代�
 | 管理回帰 | Air 新規 SSH/sudo 成功、remote/direct forwarding 拒否。Tough は運用者判断で省略。gw0 DNS 成功、HTTPS 200。 |
 | 明示 reload | 12/16 06:00:23 UTC、転送0→ロード成功→1、一時 SSH 2ルール消去、forward default drop、失敗 unit 0、m0 SSH timeout。 |
 
-保留: start/reload 失敗・stop・復旧時の転送停止と非流出、起動/切替中の連続観測は隔離 VM で検証する。永続適用・再起動・同一構成再適用の実機確認、IPv6 状態・有線から gw0 自身への SSH 拒否の今回の回帰確認は未記録。Tough の回帰省略を明記。PR #23 は open のまま、派生 PR の試験合格・統合と残る実機受入までマージしない。c0 は移設しない。宅内ルータの試験用 /32 は当面維持するが正式構成ではない。VM 試験は実機と共通の境界実装を使用し、Tough の WSL2/Compose で KVM 可否を確認する。
+## PR #24 VM 試験の統合（2026-12-16）
+
+[VM 試験記録](vm-test.md) を参照。Tough の WSL2/Compose で初版 130.60 秒、第2版 286.40 秒、双方終了コード 0。正常系、詐称、reload/start 失敗、stop、復旧、連続 ICMP 非流出、VM 再起動、specialisation 切替・再適用・復帰に合格。共通モジュール切り出し前後の実機 toplevel drvPath 一致。PR #24 は 59eeef3895353d3748ebbe897bab71f100ef958cd96ff3c9293b5637a1a0b9da で統合され、受入済みの #24 最終コミット 681dc3a899ef57f8b5cd48cce5b687a639d8342de697ac74e0f7f79457233d27 と全 blob のパス・SHA が一致することを確認。
+
+障害試験の実機再実施は不要。KVM acceleration の実使用、初回コールドブート前からの連続観測、ブートローダー経由の永続世代切替は未確認。起動中の連続観測は M4 の総合受入にも残す。
+
+## PR #23 残存実機受入
+
+- c0 は移設せず、隔離試験端末のみを使用。既知良好な旧世代と復旧 USB を確保し、GC しない。宅内ルータの試験用 /32 は当面維持する。
+- 統合構成を build、永続 switch。同一構成の再適用、再起動後に転送 1、境界ルール、IPv4 アドレス/経路、IPv6 無効、失敗 unit 0 を確認。稼働世代と永続プロファイルを記録。
+- Air の新規 SSH/sudo、remote/direct forwarding 拒否、gw0 の DNS/HTTPS、m0 への転送拒否、有線から gw0 の両 IPv4 宛て SSH 拒否を最終確認。負試験は到達した SYN と応答なしを観測。Tough の実機管理回帰は前回省略であり、今回も未実施なら省略を明記する。
+- 既に合格した実機詐称・非流出の詳細試験と VM 障害試験を繰り返さない。残項目が合格し記録されるまで #23 は main にマージしない。
+
 
 ## 後続 PR と M4 の受入
 
