@@ -12,15 +12,34 @@ x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続
 
 `dist/gw-installer.iso` と `dist/gw-installer.iso.sha256` を生成する。Nix Store は named volume に保持する。ビルド対象は checkout の HEAD（未コミット変更は対象外）で、既存の flake.lock を使用する。
 
-既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は初代 LIVA の実測に基づく gateway/hardware/liva.nix を使用する。初代 LIVA で eMMC 起動を確認済み。
+実機向けの非秘密設定は下記の .env と authorized_keys で指定する。IP アドレスの既定値は従来の gw0 構成。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は初代 LIVA の実測に基づく gateway/hardware/liva.nix を使用する。初代 LIVA で eMMC 起動を確認済み。
 
-ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。オフライン導入は gw0-install を使用する。旧ネットワーク方式の install.sh は LIVA で完走未確認のため廃止した。
+ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。導入は gw0-install に一本化する。旧ネットワーク方式の install.sh は LIVA で完走未確認のため廃止した。
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
+### デプロイ設定
+
+`.env.example` を `.env` にコピーし、実機に合わせて設定する。IP アドレスは IPv4 のみ、プレフィックス長は 1–30。上流ルータは宅内 LAN 内の別の有効なホストでなければならず、両 LAN の重複・ネットワーク/ブロードキャストアドレスの使用を拒否する。CIDR とクラスタ側送信元許容範囲は Nix で導出する。
+
+| 環境変数 | 既定値 |
+|---|---|
+| GW0_UPLINK_ADDRESS | 192.168.1.7 |
+| GW0_UPLINK_PREFIX_LENGTH | 24 |
+| GW0_UPLINK_GATEWAY | 192.168.1.1 |
+| GW0_NAMESERVERS | 上流ルータの IPv4（複数は空白区切り） |
+| GW0_DOWNLINK_ADDRESS | 10.10.0.1 |
+| GW0_DOWNLINK_PREFIX_LENGTH | 24 |
+
+複数 DNS の例: `GW0_NAMESERVERS="192.168.1.1 1.1.1.1"`。クラスタ LAN の既定値は標準構成。変更時は c0 や他のクラスタ端末、宅内ルータの静的経路も整合させる。以後の手順中の IP アドレスは既定値の例であり、変更した場合は実際の値に読み替える。
+
+ビルド環境のリポジトリ直下に Git 管理外の `authorized_keys` を作り、管理端末の **公開鍵（.pub）だけ**を1行1鍵で記載する。現在の入力形式は raw ssh-ed25519 公開鍵（鍵オプションなし）。空行、コメント、末尾の鍵コメントは無視し、鍵本体だけを生成した access-local.nix に記録する。実際の管理者鍵は main には置かない。公開鍵が欠落・空・不正な場合はビルドを停止する。鍵なしで ISO の生成だけを試す場合は `GW0_ALLOW_EMPTY_KEYS=1` を明示する（鍵なし ISO は gw0-install が消去前に拒否する）。
+
+`.env` と `authorized_keys` はローカル入力で、コミットしない。秘密鍵・PSK は指定しない。従来の公開鍵は Git 履歴には残るため、旧コミットの履歴を含む ISO の Git bundle からも参照できるが、新構成では認可に使用しない（履歴書き換えはしない）。
+
 ### Live 環境の Wi-Fi / SSH 検証
 
-`.env.example` を `.env` にコピーし、実機の GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK を指定して ISO を生成する。これらは Git 管理外でも ISO/Nix Store に含まれるため、秘密情報を指定しない。SSH 公開鍵は既存の gw0 の user1 設定を再利用する。
+`.env.example` を `.env` にコピーし、実機の GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK を指定して ISO を生成する。上記の公開鍵ファイルも用意する。これらは Git 管理外でも ISO/Nix Store に含まれるため、秘密情報を指定しない。Live と導入先の SSH は同じローカル公開鍵リストを使用する。
 
 有線を抜き、192.168.1.7 が他の端末で使用されていないことを確認して USB 起動する。Live コンソールで次を実行する。
 
@@ -68,7 +87,7 @@ EFI 変数領域は実測 128 KiB 中空き 14 KiB。既存 Debian の Boot0000 
 
 ## 通常運用
 
-main を正本とし、gw0-local に実機固有設定のコミットを保持する。push はローカル設定で抑止する。テストブランチから導入した場合は、マージ後に origin/main を上流に設定し直す。
+main をシステム設計の正本とし、gw0-local を実機構成の正本とする。初回導入時のローカルコミットには network-local.nix、access-local.nix、boot-local.nix、hardware-configuration.nix を含む。以後は変更をローカルコミットとして追加する。push はローカル設定で抑止する。テストブランチから導入した場合は、マージ後に origin/main を上流に設定し直す。
 
     ssh user1@192.168.1.7
     cd /etc/nixos
@@ -96,6 +115,44 @@ main を正本とし、gw0-local に実機固有設定のコミットを保持�
 
 試験ブランチはローカル専用とし、push しない。合格して PR が main にマージされた後は gw0-local を origin/main へ rebase し、実機固有設定が維持されることを確認する。今後の境界制御の変更は原則として [VM 試験](docs/vm-test.md) を先行する。
 
+
+### M2 第2工程の既存 gw0 からの移行（再インストール不要）
+
+本変更より前の構成で稼働している gw0 は、**rebase の前に**現在の管理者鍵をローカル設定へ移す。既知良好な世代と復旧 USB を確保し、/etc/nixos が clean であることを確認する。既存 gateway/configuration.nix の user1 の authorizedKeys.keys リストをそのままコピーして access-local.nix を作る。
+
+```nix
+{ ... }: {
+  users.users.user1.openssh.authorizedKeys.keys = [
+    # ここに既存の実際の公開鍵の文字列をコピー（秘密鍵は不可）
+  ];
+}
+```
+
+空のまま適用しない。network-local.nix には従来の実測値（下記）を既存 myHost の属性に追記する。
+
+```nix
+  myHost.uplinkAddress = "192.168.1.7";
+  myHost.uplinkPrefixLength = 24;
+  myHost.uplinkGateway = "192.168.1.1";
+  myHost.nameservers = [ "192.168.1.1" ];
+  myHost.downlinkAddress = "10.10.0.1";
+  myHost.downlinkPrefixLength = 24;
+```
+
+```sh
+cd /etc/nixos
+sudo git add -f network-local.nix access-local.nix
+sudo git commit -m 'local: preserve network and administrator keys'
+sudo git status -sb
+```
+
+ここで新モジュール導入前の HEAD を再評価しない。旧 main は追加した IP オプションをまだ知らない。試験ブランチを作成して対象 PR に rebase するか、マージ後に gw0-local を origin/main へ rebase してからビルドする。既存の NIC、SSID、ディスクの設定と鍵リストを維持し、下記のビルド・差分確認を実施する。適用時は既存世代を保持し、別の新規 SSH 接続で全管理者鍵、拒否条件、IP/経路、nftables 境界を再確認する。
+
+### 稼働中の環境設定・管理者鍵の変更
+
+network-local.nix / access-local.nix を編集し、変更ファイルをローカルコミットに追加する。push はしない。変更内容を確認してから下記の build/switch 手順を実施する。IP の変更はローカルコンソールから行い、鍵の変更は既存 SSH セッションを保持しつつ新規接続を検証する。新しい鍵の追加を確認後に古い鍵を削除する。
+
+復元用 ISO の再生成時はビルド環境の .env / authorized_keys に最新値を手動反映する。ローカルブランチのバックアップは必要に応じて用意する（例: git bundle）。同期機構・バックアップの自動化は対象外。鍵の失効時は旧 ISO と旧 NixOS 世代に認可情報が残る点に注意する。古い鍵を持つ端末が利用できる旧環境を起動しない。
 
 ### ビルド・適用
 

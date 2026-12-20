@@ -1,5 +1,6 @@
 { config, lib, pkgs, ... }:
 {
+  imports = [ ./network-options.nix ];
   config = {
     # Keep the kernel closed until nftables has successfully installed the boundary.
     boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
@@ -8,8 +9,8 @@
       content = ''
         chain source_guard {
           type filter hook prerouting priority mangle; policy accept;
-          iifname "${config.myHost.downlinkInterface}" ip saddr != 10.10.0.2-10.10.0.254 counter drop
-          iifname "${config.myHost.uplinkInterface}" ip saddr 10.10.0.0/24 counter drop
+          iifname "${config.myHost.downlinkInterface}" ip saddr != ${config.myHost.downlinkPeerSources} counter drop
+          iifname "${config.myHost.uplinkInterface}" ip saddr ${config.myHost.downlinkCidr} counter drop
         }
         chain forward {
           type filter hook forward priority filter; policy drop;

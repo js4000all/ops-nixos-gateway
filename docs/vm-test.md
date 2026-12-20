@@ -38,3 +38,21 @@ SHA-256 形式の Git リポジトリはコンテナ内 Nix 2.28.5 の Git 入�
 ### KVM 自動ロード
 
 Tough の systemd 有効な Debian WSL2 で `echo kvm_amd | sudo tee /etc/modules-load.d/kvm.conf` を設定。2026-12-16 16:26 JST に Windows 側の `wsl --shutdown` 後の再起動で kvm_amd/kvm/irqbypass、/dev/kvm (root:root 0600)、systemd-modules-load.service の終了コード 0 を確認。再起動後の第2版 VM 試験も合格。デバイス権限は変更不要。QEMU が実際に KVM acceleration を使用したかは提供ログから未確定。
+
+
+## M2 第2工程後のローカル設定リファクタリング
+
+既定値の境界試験を維持し、別の uplink /26・downlink /27（gw0 は先頭ホストではない）でも同じシナリオを実行する。IPv4 オプションの評価試験では CIDR・送信元範囲・DNS・不正 IPv4・重複・ネットワーク/ブロードキャスト・範囲外ルータを確認する。
+
+Linux/Nix ホストでは以下を実行する。Compose の場合は従来と同様、Nix entrypoint を指定して各チェックを build する。
+
+```sh
+nix build path:.#checks.x86_64-linux.gateway-network-options -L
+nix build path:.#checks.x86_64-linux.gateway-boundary -L
+nix build path:.#checks.x86_64-linux.gateway-boundary-alternate -L
+sh tests/access-input.sh
+```
+
+公開鍵入力試験は ssh-keygen で一時鍵を生成し、有効な複数鍵・CRLF・鍵欠落・空・不正・秘密鍵・試験用空リストを確認する。実際の管理者鍵を使用しない。
+
+今回の作業環境では公開鍵入力試験とシェル構文確認のみ実施済み。Nix 評価・VM・ISO・実機の受入は未実施。マージ前に、上記チェック、実機相当の .env/公開鍵で ISO ビルド、Live の SSH/アドレス確認、gw0 の移行手順による旧構成との比較・SSH と境界の再確認を行う。実機の再インストールやディスク消去は不要。

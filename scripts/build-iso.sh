@@ -18,11 +18,32 @@ case "$GW0_SSID" in ''|*[!a-zA-Z0-9_.\ -]*) echo "Invalid SSID" >&2; exit 1;; es
 [ "${#GW0_SSID}" -le 32 ] || exit 1
 case "$GW0_DISK" in /dev/*) ;; *) exit 1;; esac
 case "$GW0_DISK" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+# Validate string syntax before interpolating; the Nix module validates
+# canonical addresses, subnet membership and overlap (also on later rebuilds).
+for ip in "$GW0_UPLINK_ADDRESS" "$GW0_UPLINK_GATEWAY" "$GW0_DOWNLINK_ADDRESS"; do
+  case "$ip" in ''|*[!0-9.]*) echo "Invalid IPv4 input" >&2; exit 1;; esac
+done
+for prefix in "$GW0_UPLINK_PREFIX_LENGTH" "$GW0_DOWNLINK_PREFIX_LENGTH"; do
+  case "$prefix" in [1-9]|[12][0-9]|30) ;; *) echo "Invalid IPv4 prefix" >&2; exit 1;; esac
+done
+case "${GW0_NAMESERVERS:-}" in *[!0-9.\ ]*) echo "Invalid DNS input" >&2; exit 1;; esac
+dns=""
+for ip in ${GW0_NAMESERVERS:-$GW0_UPLINK_GATEWAY}; do
+  dns="$dns \"$ip\""
+done
+[ -n "$dns" ] || { echo "Empty DNS list" >&2; exit 1; }
+sh "$work/scripts/generate-access.sh" /workspace/authorized_keys "$work/access-local.nix" "$GW0_ALLOW_EMPTY_KEYS"
 cat > "$work/network-local.nix" <<EOF
 { ... }: {
   myHost.uplinkInterface = "$GW0_UPLINK";
   myHost.downlinkInterface = "$GW0_DOWNLINK";
   myHost.ssid = "$GW0_SSID";
+  myHost.uplinkAddress = "$GW0_UPLINK_ADDRESS";
+  myHost.uplinkPrefixLength = $GW0_UPLINK_PREFIX_LENGTH;
+  myHost.uplinkGateway = "$GW0_UPLINK_GATEWAY";
+  myHost.nameservers = [$dns ];
+  myHost.downlinkAddress = "$GW0_DOWNLINK_ADDRESS";
+  myHost.downlinkPrefixLength = $GW0_DOWNLINK_PREFIX_LENGTH;
 }
 EOF
 cat > "$work/boot-local.nix" <<EOF

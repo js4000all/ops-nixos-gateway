@@ -4,3 +4,5 @@
 /result
 /dist/
 .env
+/access-local.nix
+/authorized_keys
