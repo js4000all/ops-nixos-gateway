@@ -14,7 +14,7 @@ x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続
 
 既定値は ISO 生成試験用。実機向けの非秘密設定は GW0_UPLINK、GW0_DOWNLINK、GW0_SSID、GW0_DISK 環境変数で指定できる。SSID は ASCII 英数字、空白、ドット、アンダースコア、ハイフンに限定する。PSK は渡さない。ハードウェア構成は初代 LIVA の実測に基づく gateway/hardware/liva.nix を使用する。初代 LIVA で eMMC 起動を確認済み。
 
-ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。オフライン導入は gw0-install を使用する。既存 install.sh は旧ネットワーク方式専用。
+ISO に gw0 の system closure と disko を含め、/etc/gw0-system に生成済みシステムのパスを記録する。ビルド済み disko スクリプト、Git bundle、実機設定も内包する。オフライン導入は gw0-install を使用する。旧ネットワーク方式の install.sh は LIVA で完走未確認のため廃止した。
 
 コンテナ内 Nix sandbox は無効化しているため、信頼できる checkout のみビルドすること。Docker イメージはバージョンタグ固定（digest 固定は未実施）。
 
@@ -65,47 +65,6 @@ disko の事前生成スクリプトで GPT / ESP 1 GiB / ext4 root を構成す
 インストーラーはターゲット内で SSH ホスト鍵を生成し、ED25519 公開鍵の指紋を表示する（実機で成功した手動手順を自動化。main からのクリーンインストールも成功、個別ログは未採取）。完了後は /mnt/boot の EFI ファイルを確認し、表示された指紋を控え、電源を切って USB を外し再起動する。管理 PC で旧 Live ホスト鍵の登録を必要に応じて ssh-keygen -R 192.168.1.7 で削除し、新しい指紋を照合して接続する。失敗時は自動で再消去しない。/mnt とログを確認し、必要に応じ USB から再起動する。
 
 EFI 変数領域は実測 128 KiB 中空き 14 KiB。既存 Debian の Boot0000 / Boot0001 は旧 ESP を参照する。EFI 変数の自動削除は行わない。2026-12-09 の実機試験では LoaderSystemToken 書き込み時に I/O error（ignoring）が出たが、Linux Boot Manager の登録・優先順位変更・eMMC 起動に成功した。原因は未確定。詳細は [M1 status](docs/m1-status.md) を参照。
-
-## 初期構築（旧ネットワーク方式・参考）
-
-初代 LIVA では上記オフライン方式を優先する。旧方式のインストール完走は未確認。
-
-64-bit UEFI の NixOS Minimal ISO（LIVA ではテキストモード強制版）から起動し、有線を宅内 LAN に接続する。物理無線 NIC と有線 NIC が各1台、16 GiB 以上の非USB内蔵ディスクが1台必要。192.168.1.7 は予約済みであること。WPA2-PSK 対応 AP が必要。
-
-**警告: 対象ディスクの全データを消去する。バックアップを取得し、ローカルコンソールから実施すること。**
-
-    curl -fL https://raw.githubusercontent.com/js4000all/ops-nixos-gateway/main/install.sh -o /tmp/install.sh
-    sudo bash /tmp/install.sh
-
-もしくは、
-
-```
-curl -fL https://x.gd/ENsLk -o /tmp/install.sh
-```
-
-SSID とパスフレーズを入力し、案内に従って有線ケーブルを抜く。無線認証・HTTPS 疎通・Flake 評価後に対象ディスクの消去確認が表示される。完了後 USB を抜き再起動。
-
-SSID は現実装では ASCII 英数字・空白・ピリオド・アンダースコア・ハイフンのみ。認証情報は root 専用 /var/lib/gateway-secrets/wifi に保存し、Git/Nix Store に含めない。再構築には再入力が必要。失敗後は同じ Live ISO セッション内で再試行できる。
-
-## Bootstrap の再試行
-
-自動取得したリポジトリは root 専用の `/run/ops-nixos-gateway/repo` に保持する。再試行ではブランチとコミットを表示し、デフォルトでネットワーク取得なしに再利用する。再起動するとキャッシュは失われる。
-
-    sudo bash /tmp/install.sh
-
-強制更新（Internet 接続が必要）:
-
-    sudo env GW0_REPO_REFRESH=1 bash /tmp/install.sh
-
-別ブランチの場合はスクリプトの取得元と GW0_REPO_REF を一致させる。キャッシュが異なるブランチの場合は更新を選択する。
-
-    sudo env GW0_REPO_REF=feat/bootstrap-repo-cache bash /tmp/install.sh
-
-既に取得した信頼できるクリーンな Git checkout を明示的に使用する場合:
-
-    sudo env GW0_REPO_DIR=/path/to/checkout GW0_REPO_REF=main bash /path/to/checkout/install.sh
-
-指定 checkout は自動更新せず、指定ブランチと一致する必要がある。root で実行するため、信頼できる管理者の管理下にある checkout のみ使用すること。インストール用には別の一時 checkout を作り、実機設定・認証情報はキャッシュへ書き込まない。有線が既に切断されていれば取り外し操作は省略される。依存パッケージ取得には引き続き無線経由の Internet 接続が必要。前回の処理がまだ実行中の場合は終了させてから再試行する。
 
 ## 通常運用
 
