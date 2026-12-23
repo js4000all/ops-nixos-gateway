@@ -1,6 +1,7 @@
 { config, lib, pkgs, ... }:
+let host = config.myHost; in
 {
-  imports = [ ./boundary.nix ../hardware-configuration.nix ../network-local.nix ../boot-local.nix ];
+  imports = [ ./boundary.nix ../hardware-configuration.nix ../network-local.nix ../boot-local.nix ../access-local.nix ];
   options.myHost = {
     uplinkInterface = lib.mkOption { type = lib.types.str; };
     downlinkInterface = lib.mkOption { type = lib.types.str; };
@@ -14,13 +15,13 @@
       hostName = "gw0";
       useDHCP = false;
       enableIPv6 = false;
-      defaultGateway = { address = "192.168.1.1"; interface = config.myHost.uplinkInterface; };
-      nameservers = [ "192.168.1.1" ];
+      defaultGateway = { address = host.uplinkGateway; interface = config.myHost.uplinkInterface; };
+      nameservers = host.nameservers;
       interfaces = {
-        ${config.myHost.uplinkInterface} = { useDHCP = false; ipv4.addresses = [{ address = "192.168.1.7"; prefixLength = 24; }]; };
+        ${config.myHost.uplinkInterface} = { useDHCP = false; ipv4.addresses = [{ address = host.uplinkAddress; prefixLength = host.uplinkPrefixLength; }]; };
         ${config.myHost.downlinkInterface} = {
           useDHCP = false;
-          ipv4.addresses = [{ address = "10.10.0.1"; prefixLength = 24; }];
+          ipv4.addresses = [{ address = host.downlinkAddress; prefixLength = host.downlinkPrefixLength; }];
         };
       };
       wireless = {
@@ -34,7 +35,7 @@
         enable = true;
         allowedTCPPorts = [];
         allowedUDPPorts = [];
-        extraInputRules = ''iifname "${config.myHost.uplinkInterface}" ip saddr 192.168.1.0/24 ip daddr 192.168.1.7 tcp dport 22 accept'';
+        extraInputRules = ''iifname "${config.myHost.uplinkInterface}" ip saddr ${host.uplinkCidr} ip daddr ${host.uplinkAddress} tcp dport 22 accept'';
       };
     };
     # Resolve ownership using the installed system's account database at boot.
@@ -76,15 +77,11 @@
       isNormalUser = true;
       extraGroups = [ "wheel" ];
       hashedPassword = "!";
-      openssh.authorizedKeys.keys = [
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJMCfnXI3s2GGGdga46YqpBAw2sge9enT27ZCvVh8A73 Air"
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+MjlyskA+/zLGBcAdh4NiF0ZtikIZNvytQbV6blvTB Tough"
-      ];
     };
     security.sudo.wheelNeedsPassword = false;
     # Keep local-console recovery guidance visible on the installed gateway.
     services.getty.helpLine = ''
-      gw0: manage via SSH as user1 at 192.168.1.7 (Wi-Fi).
+      gw0: manage via SSH as user1 at ${host.uplinkAddress} (Wi-Fi).
       If SSH is unavailable, use the boot menu to select a previous generation,
       or boot the recovery USB. Keep the cluster network disconnected during M1.
     '';

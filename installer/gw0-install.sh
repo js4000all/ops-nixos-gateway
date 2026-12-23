@@ -13,6 +13,7 @@ build=/etc/gw0-build
 secret=/run/gw0-secrets/wifi
 
 # Hardware and network prerequisites.
+[[ $GW0_HAS_ADMIN_KEYS == 1 ]] || die "No administrator public keys; rebuild a deployment ISO."
 [[ -d /sys/firmware/efi && $(cat /sys/firmware/efi/fw_platform_size) == 64 ]] || die "64-bit UEFI required."
 [[ $disk =~ ^/dev/mmcblk[0-9]+$ ]] || die "Expected an eMMC user-area disk."
 if ! [[ -b $disk && $(realpath "$disk") == "$disk" ]]; then
@@ -48,7 +49,7 @@ else
 fi
 bundle_revision=$(git bundle list-heads "$build/source.bundle" HEAD | awk '{print $1}')
 [[ $bundle_revision == "$revision" ]] || die "Git bundle revision mismatch."
-for file in hardware-configuration.nix network-local.nix boot-local.nix; do
+for file in hardware-configuration.nix network-local.nix access-local.nix boot-local.nix; do
   [[ -s $build/$file ]] || die "Missing build configuration: $file"
 done
 # Verify bundle prerequisites against an empty repository before any wipe.
@@ -109,7 +110,7 @@ git -C "$repo" switch -C gw0-local "$revision"
 git -C "$repo" remote add origin https://github.com/js4000all/ops-nixos-gateway.git
 git -C "$repo" update-ref "refs/remotes/origin/$ref" "$revision"
 git -C "$repo" branch --set-upstream-to="origin/$ref" gw0-local
-for file in hardware-configuration.nix network-local.nix boot-local.nix; do
+for file in hardware-configuration.nix network-local.nix access-local.nix boot-local.nix; do
   install -m 0644 "$build/$file" "$repo/$file"
   git -C "$repo" add -f "$file"
 done
@@ -139,4 +140,4 @@ echo "Target ED25519 SSH host key fingerprint (record before reboot):"
 ssh-keygen -lf /mnt/etc/ssh/ssh_host_ed25519_key.pub
 sync
 echo "Installed. Verify boot files and retain the host key fingerprint before reboot."
-echo "Power off, remove USB, then power on and SSH to user1@192.168.1.7."
+echo "Power off, remove USB, then power on and SSH to user1@$GW0_UPLINK_ADDRESS."

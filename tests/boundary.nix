@@ -1,6 +1,21 @@
-{ pkgs }:
-pkgs.testers.runNixOSTest {
-  name = "gateway-boundary";
+{ pkgs, alternate ? false }:
+let
+  up = if alternate then {
+    gateway = "172.20.5.70"; prefix = 26; cidr = "172.20.5.64/26";
+    router = "172.20.5.65"; client = "172.20.5.104";
+  } else {
+    gateway = "192.168.1.7"; prefix = 24; cidr = "192.168.1.0/24";
+    router = "192.168.1.1"; client = "192.168.1.104";
+  };
+  down = if alternate then {
+    gateway = "10.44.8.17"; prefix = 27; cidr = "10.44.8.0/27";
+    client = "10.44.8.10"; spoof = "10.44.8.25";
+  } else {
+    gateway = "10.10.0.1"; prefix = 24; cidr = "10.10.0.0/24";
+    client = "10.10.0.10"; spoof = "10.10.0.250";
+  };
+in pkgs.testers.runNixOSTest {
+  name = if alternate then "gateway-boundary-alternate" else "gateway-boundary";
   nodes = {
     gateway = { lib, ... }: {
       imports = [ ../gateway/boundary.nix ];
@@ -9,14 +24,22 @@ pkgs.testers.runNixOSTest {
         downlinkInterface = lib.mkOption { type = lib.types.str; };
       };
       config = {
-        myHost.uplinkInterface = "eth1";
-        myHost.downlinkInterface = "eth2";
+        myHost = {
+          uplinkInterface = "eth1";
+          downlinkInterface = "eth2";
+        } // lib.optionalAttrs alternate {
+          uplinkAddress = up.gateway;
+          uplinkPrefixLength = up.prefix;
+          uplinkGateway = up.router;
+          downlinkAddress = down.gateway;
+          downlinkPrefixLength = down.prefix;
+        };
         virtualisation.vlans = [ 1 2 ];
         networking = {
           useDHCP = false;
           enableIPv6 = false;
-          interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = "192.168.1.7"; prefixLength = 24; }];
-          interfaces.eth2.ipv4.addresses = lib.mkForce [{ address = "10.10.0.1"; prefixLength = 24; }];
+          interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = up.gateway; prefixLength = up.prefix; }];
+          interfaces.eth2.ipv4.addresses = lib.mkForce [{ address = down.gateway; prefixLength = down.prefix; }];
           nftables.enable = true;
           firewall.enable = true;
         };
@@ -31,14 +54,14 @@ pkgs.testers.runNixOSTest {
     home = { lib, ... }: {
       virtualisation.vlans = [ 1 ];
       networking.useDHCP = false;
-      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = "192.168.1.104"; prefixLength = 24; }];
+      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = up.client; prefixLength = up.prefix; }];
       networking.firewall.enable = false;
       environment.systemPackages = [ pkgs.tcpdump ];
     };
     cluster = { lib, ... }: {
       virtualisation.vlans = [ 2 ];
       networking.useDHCP = false;
-      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = "10.10.0.10"; prefixLength = 24; }];
+      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [{ address = down.client; prefixLength = down.prefix; }];
       networking.firewall.enable = false;
       environment.systemPackages = [ pkgs.tcpdump ];
     };
@@ -50,10 +73,10 @@ pkgs.testers.runNixOSTest {
     gateway.wait_for_unit("nftables.service")
     for node in (gateway, home, cluster):
         node.wait_for_unit("network.target")
-    home.succeed("ip route replace 10.10.0.0/24 via 192.168.1.7 dev eth1")
-    cluster.succeed("ip route replace 192.168.1.0/24 via 10.10.0.1 dev eth1")
-    home.wait_until_succeeds("ping -c1 -W1 192.168.1.7")
-    cluster.wait_until_succeeds("ping -c1 -W1 10.10.0.1")
+    home.succeed("ip route replace ${down.cidr} via ${up.gateway} dev eth1")
+    cluster.succeed("ip route replace ${up.cidr} via ${down.gateway} dev eth1")
+    home.wait_until_succeeds("ping -c1 -W1 ${up.gateway}")
+    cluster.wait_until_succeeds("ping -c1 -W1 ${down.gateway}")
 
     def forwarding(value):
         gateway.succeed(f"test $(cat /proc/sys/net/ipv4/ip_forward) = {value}")
@@ -70,8 +93,8 @@ pkgs.testers.runNixOSTest {
             # The first counter belongs to invalid; inspect the final drop instead.
             rules = gateway.succeed("nft list chain inet gw-boundary forward")
             before = int(re.findall(r"counter packets (\d+)", rules)[-1])
-        home.fail("ping -c1 -W1 10.10.0.10")
-        cluster.fail("ping -c1 -W1 192.168.1.104")
+        home.fail("ping -c1 -W1 ${down.client}")
+        cluster.fail("ping -c1 -W1 ${up.client}")
         if check_counter:
             rules = gateway.succeed("nft list chain inet gw-boundary forward")
             assert int(re.findall(r"counter packets (\d+)", rules)[-1]) == before + 2
@@ -85,10 +108,15 @@ pkgs.testers.runNixOSTest {
     with subtest("normal start and both directions"):
         healthy()
 
+    with subtest("second usable cluster source"):
+        cluster.succeed("ip addr add ${down.spoof}/32 dev eth1")
+        cluster.succeed("ping -I ${down.spoof} -c1 -W1 ${down.gateway}")
+        cluster.succeed("ip addr del ${down.spoof}/32 dev eth1")
+
     with subtest("source guards"):
         for node, iface, source, target in (
-            (cluster, "eth2", "192.0.2.10", "10.10.0.1"),
-            (home, "eth1", "10.10.0.250", "192.168.1.7"),
+            (cluster, "eth2", "192.0.2.10", "${down.gateway}"),
+            (home, "eth1", "${down.spoof}", "${up.gateway}"),
         ):
             before = counter("source_guard", f'iifname "{iface}"')
             node.succeed(f"ip addr add {source}/32 dev eth1")
@@ -162,8 +190,8 @@ pkgs.testers.runNixOSTest {
         assert int(received) == 0, f"Forbidden packets reached endpoint: {received}"
 
     with subtest("continuous non-leak across reload, stop, start and reboot"):
-        start_probes(home, "192.168.1.104", "10.10.0.10")
-        start_probes(cluster, "10.10.0.10", "192.168.1.104")
+        start_probes(home, "${up.client}", "${down.client}")
+        start_probes(cluster, "${down.client}", "${up.client}")
         gateway.succeed("systemctl reload nftables")
         forwarding(1)
         gateway.succeed("systemctl stop nftables")
@@ -174,8 +202,8 @@ pkgs.testers.runNixOSTest {
         gateway.start()
         gateway.wait_for_unit("nftables.service")
         forwarding(1)
-        home.wait_until_succeeds("ping -c1 -W1 192.168.1.7")
-        cluster.wait_until_succeeds("ping -c1 -W1 10.10.0.1")
+        home.wait_until_succeeds("ping -c1 -W1 ${up.gateway}")
+        cluster.wait_until_succeeds("ping -c1 -W1 ${down.gateway}")
 
     with subtest("generation transition and same-generation reapply"):
         gateway.succeed("readlink -f /run/current-system > /tmp/base-system")
@@ -189,8 +217,8 @@ pkgs.testers.runNixOSTest {
         forwarding(1)
 
     with subtest("endpoint capture and post-transition regression"):
-        stop_probes(home, "192.168.1.104", "10.10.0.10")
-        stop_probes(cluster, "10.10.0.10", "192.168.1.104")
+        stop_probes(home, "${up.client}", "${down.client}")
+        stop_probes(cluster, "${down.client}", "${up.client}")
         healthy()
   '';
 }

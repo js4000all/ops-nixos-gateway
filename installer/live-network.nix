@@ -1,6 +1,7 @@
 { lib, pkgs, gatewayConfig, ... }:
 let
-  uplink = gatewayConfig.myHost.uplinkInterface;
+  host = gatewayConfig.myHost;
+  uplink = host.uplinkInterface;
   ssid = gatewayConfig.myHost.ssid;
   connect = pkgs.writeShellApplication {
     name = "gw0-wifi";
@@ -55,7 +56,7 @@ let
       fi
       echo "Wi-Fi associated."
       echo "Check association with: sudo wpa_cli -i $uplink status"
-      echo "SSH: ssh user1@192.168.1.7"
+      echo "SSH: ssh user1@${host.uplinkAddress}"
     '';
   };
 in {
@@ -66,7 +67,7 @@ in {
         sudo gw0-wifi
 
     Remote administration (authorized SSH key):
-        ssh user1@192.168.1.7
+        ssh user1@${host.uplinkAddress}
 
     This is a temporary live environment.
     No installation has been performed.
@@ -87,16 +88,16 @@ in {
     };
     interfaces.${uplink} = {
       useDHCP = false;
-      ipv4.addresses = [{ address = "192.168.1.7"; prefixLength = 24; }];
+      ipv4.addresses = [{ address = host.uplinkAddress; prefixLength = host.uplinkPrefixLength; }];
     };
-    defaultGateway = { address = "192.168.1.1"; interface = uplink; };
-    nameservers = [ "192.168.1.1" ];
+    defaultGateway = { address = host.uplinkGateway; interface = uplink; };
+    nameservers = host.nameservers;
     nftables.enable = true;
     firewall = {
       enable = lib.mkForce true;
       allowedTCPPorts = lib.mkForce [];
       allowedUDPPorts = lib.mkForce [];
-      extraInputRules = ''iifname "${uplink}" ip saddr 192.168.1.0/24 ip daddr 192.168.1.7 tcp dport 22 accept'';
+      extraInputRules = ''iifname "${uplink}" ip saddr ${host.uplinkCidr} ip daddr ${host.uplinkAddress} tcp dport 22 accept'';
     };
   };
   boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
