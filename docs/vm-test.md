@@ -66,4 +66,25 @@ sh tests/access-input.sh
 
 公開鍵入力試験は ssh-keygen で一時鍵を生成し、有効な複数鍵・CRLF・鍵欠落・空・不正・秘密鍵・試験用空リストを確認する。実際の管理者鍵を使用しない。
 
-今回の作業環境では公開鍵入力試験とシェル構文確認のみ実施済み。Nix 評価・VM・ISO・実機の受入は未実施。マージ前に、上記チェック、実機相当の .env/公開鍵で ISO ビルド、Live の SSH/アドレス確認、gw0 の移行手順による旧構成との比較・SSH と境界の再確認を行う。実機の再インストールやディスク消去は不要。
+初回の実装環境では公開鍵入力試験とシェル構文確認を実施済み。以下に運用者による追加の受入結果を記録する。
+
+### 2026-12-23 受入記録
+
+対象: PR #25 先端 `4ad9924`（Makefile 追加時点）。運用者提供の報告・ログに基づく。
+
+| 項目 | 結果 |
+|---|---|
+| Tough / WSL2 の `make test` | 全試験合格との運用者報告（設定評価、公開鍵入力、既定・別アドレスの境界 VM 試験）。個別 VM ログ未採取。 |
+| 旧 gw0 | `7719950` + ローカルコミット `48c260b`、Generation 5。適用済みネットワーク・nftables・sshd の実効設定を採取。 |
+| 新 ISO | 実機向け設定でビルド、USB 起動、`gw0-install` によるクリーンインストール完了。既存環境を残す必要がないため、インプレース移行は選択しなかった。 |
+| 新 gw0 | `4ad9924` + ローカルコミット `4b9a4d5`、Generation 1。既存 SSH config のエントリーで管理 PC から接続成功。 |
+| 初期ローカル設定 | hardware/network/access/boot の4ファイルを単一コミットに格納。NIC、IPv4、DNS、2本の管理者公開鍵の引き継ぎを確認。実際の鍵文字列・SSID は本記録に掲載しない。 |
+| ネットワーク | wlan0 192.168.1.7/24、enp3s0 10.10.0.1/24、default via 192.168.1.1、DNS 192.168.1.1、IPv6 アドレスなし、IPv4 forwarding=1。旧環境と一致。 |
+| 境界・SSH | nftables のルールはカウンター値を除いて旧環境と一致（source_guard、forward policy drop、宅内 LAN 側 SSH 許可）。sshd の公開鍵限定、root/パスワード/keyboard-interactive/forwarding 禁止の実効設定も一致。実機の拒否パケット再試験ではなく設定比較。 |
+| 構成の再現性 | `sudo nixos-rebuild build --flake path:/etc/nixos#gw0` に成功し、ビルド結果と稼働中の system closure が完全一致。 |
+
+```text
+/nix/store/16ilx7j9gizjb9irsxahlxqwxhs1bdlj-nixos-system-gw0-26.05.20261102.7dcdd87
+```
+
+未確認: インプレース移行、Live の SSH/アドレス個別ログ、新環境の全管理端末からの新規 SSH 接続とホスト鍵指紋の照合、実機での拒否パケット再試験、マージ後の upstream 変更・rebase・再適用。クリーンインストール後の再現性は合格。
