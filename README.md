@@ -99,7 +99,24 @@ sudo git status -sb
 
 ### 未マージの feature ブランチを試す場合
 
-境界制御の変更は原則として VM 試験を先行する。リモートブランチに直接切り替えず、gw0-local からローカル試験ブランチを作る。以下の feature ブランチ名と試験ブランチ名は例。
+境界制御の変更は原則として VM 試験を先行する。実機では `nixos-rebuild test` で一時適用し、試験中は `switch` や `boot` を実行しない。
+
+**1. 試験前の世代を記録する**
+
+```sh
+sudo git switch gw0-local
+sudo git status -sb
+sudo git rev-parse --short HEAD
+sudo nixos-rebuild list-generations
+readlink -f /run/current-system
+readlink -f /nix/var/nix/profiles/system
+```
+
+作業ツリーが clean で、稼働中のシステムとシステムプロファイルが一致し、次回起動時にも既知良好な世代が選択される状態であることを確認する。
+
+**2. ローカル試験ブランチを作る**
+
+リモートブランチへ直接切り替えず、実機固有設定を保持する。以下のブランチ名は例。
 
 ```sh
 sudo git fetch origin
@@ -108,7 +125,44 @@ sudo git rebase origin/feat/example
 sudo git diff --stat origin/feat/example HEAD
 ```
 
-ローカル設定が残っていることを確認し、下記の「ビルド・適用」を行う。試験後は `sudo git switch gw0-local` で戻り、元の構成をビルド・再適用する。Git の切替だけでは稼働構成は戻らない。
+**3. 一時適用して試験する**
+
+ローカル設定と下記の「ビルド・差分確認」の結果を確認し、管理者が承認してから実行する。
+
+```sh
+sudo nixos-rebuild test --flake path:/etc/nixos#gw0
+readlink -f /run/current-system
+readlink -f /nix/var/nix/profiles/system
+sudo nixos-rebuild list-generations
+```
+
+`test` は稼働中の構成を切り替えるが、起動時の既定構成・システムプロファイルを更新しない。新規 SSH 接続と変更内容に応じた回帰試験を実施する。
+
+**4. 原状回復する**
+
+試験の成否にかかわらず、Git を元のブランチに戻し、再起動して試験前の構成で起動する。
+
+```sh
+sudo git switch gw0-local
+sudo reboot
+```
+
+SSH が切断されて操作できない場合は、ローカルで安全に再起動し、必要なら systemd-boot で記録した世代を選択する。再接続後に gw0-local へ戻す。
+
+```sh
+cd /etc/nixos
+sudo git switch gw0-local
+sudo git status -sb
+sudo nixos-rebuild list-generations
+readlink -f /run/current-system
+readlink -f /nix/var/nix/profiles/system
+systemctl --failed
+ip -br addr
+```
+
+元の Git ブランチ・HEAD、世代、システムパスが試験前と一致し、SSH と必要なサービスが正常であることを確認する。再起動せず戻す場合は gw0-local に切り替えて `sudo nixos-rebuild test --flake path:/etc/nixos#gw0` を再実行し、同じ確認を行う。Git の切替だけでは稼働構成は戻らない。
+
+`test` だけを実行した場合、`switch --rollback` は不要（試験前より古い世代に戻り得る）。恒久適用後の復旧や永続データの注意点は [運用詳細](docs/operations.md#ロールバック) を参照。
 
 ### PR マージ後の main を取り込む場合
 
@@ -123,7 +177,7 @@ sudo git diff --stat origin/main HEAD
 
 実機固有設定のみが差分として残ることを確認する（初回導入直後は ahead 1、変更後は増え得る）。競合や取得エラー時は停止し、必要なら `sudo git rebase --abort` で中止する。
 
-### ビルド・適用（共通）
+### ビルド・差分確認（共通）
 
 ```sh
 sudo nixos-rebuild build --flake path:/etc/nixos#gw0
@@ -132,7 +186,9 @@ readlink -f result
 nix store diff-closures /run/current-system ./result
 ```
 
-差分を確認し、管理者が適用を承認した後に実行する。
+### main の恒久適用
+
+差分を確認し、管理者が適用を承認した後に実行する。feature の一時試験では上記の `test` を使う。
 
 ```sh
 sudo nixos-rebuild switch --flake path:/etc/nixos#gw0

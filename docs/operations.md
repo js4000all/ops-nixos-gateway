@@ -14,7 +14,7 @@ sudo git config --local user.name 'NixOS Local'
 sudo git config --local user.email 'nixos-local@localhost'
 ```
 
-すでに上流が origin/main である場合は `sudo git pull --rebase` でも更新できる。試験用のローカルブランチは push しない。試験後は gw0-local に切り替え、その構成を再適用すること。Git のブランチ切替と NixOS の適用は別の操作である。
+すでに上流が origin/main である場合は `sudo git pull --rebase` でも更新できる。試験用のローカルブランチは push しない。feature の一時試験は [README](../README.md) の test 手順に従い、終了後は gw0-local と試験前の稼働構成の双方を復元する。Git のブランチ切替と NixOS の適用は別の操作である。
 
 ## 稼働中の環境設定・管理者鍵の変更
 
@@ -26,11 +26,19 @@ network-local.nix / access-local.nix を編集し、変更ファイルをロー�
 
 2026-12-09 の実機検証では SHA-256 Git リポジトリの fetch/rebase は成功したが、通常の Flake 参照は Nix 内部の libgit2 が SHA-256 に対応せず失敗した。明示的な path: 参照では build/switch とも成功した。
 
-実際の build・差分確認・switch は [README](../README.md) の共通手順に従う。システムプロファイルの世代確認には `sudo nix-env --list-generations -p /nix/var/nix/profiles/system` も使用できる。
+実際の build・差分確認、feature の一時試験（test）と main の恒久適用（switch）は [README](../README.md) の手順に従う。システムプロファイルの世代確認には `sudo nix-env --list-generations -p /nix/var/nix/profiles/system` も使用できる。
 
 path: は Git の追跡対象による絞り込みを行わない。未追跡・無視対象のファイルや Git メタデータも取り込まれ得るため、/etc/nixos に秘密情報を置かず、ビルド前に不要なファイルがないことを確認する。PSK は /var/lib/gateway-secrets に保持し、管理者秘密鍵はクラスタへ置かない。コミット済みファイルのみを git archive HEAD で一時ディレクトリへ展開する方式は今後の改善候補（実機未検証）。
 
 ## ロールバック
+
+### test による一時適用からの復帰
+
+`nixos-rebuild test` は起動時の既定構成を変更せずに稼働中の構成だけを切り替える（[NixOS マニュアル](https://nixos.org/manual/nixos/stable/#sec-changing-config)）。試験前のシステムプロファイルが維持されるため、既定の既知良好な世代に再起動するか、gw0-local を再度 test して復帰する。試験後は Git ブランチ・世代・システムパスとサービスを確認する。test のために `switch --rollback` を実行してはならない。
+
+test は VM のような隔離環境ではない。ネットワーク・サービスの状態を実際に変更し、永続データやアプリケーションの状態変更は再起動・ロールバックだけでは元に戻らない。破壊的・不可逆な変更は実機で一時試験せず、VM とバックアップ・復旧手順を先行する。実機でのこの一時試験・復帰手順全体は新たに文書化したもので、実機受入済みとは扱わない。
+
+### switch による恒久適用からの復旧
 
 異なるシステム世代への更新後に問題が起きた場合、SSH またはローカルコンソールから次を実行する。
 
@@ -40,7 +48,7 @@ path: は Git の追跡対象による絞り込みを行わない。未追跡・
 
 通常の --rollback でも Nix が Flake を Git リポジトリとして読み込もうとするため、実機では libgit2 の SHA-256 非対応エラーとなった。ロールバックにも path: を明示する。
 
-SSH が利用できない場合は systemd-boot から旧世代を選択する。旧世代が存在することを事前に確認し、検証完了前に GC で削除しない。システムのロールバックは Git の HEAD や永続データを巻き戻さない。構成を修正するまで新しい構成を再適用しない。2026-12-09 に Generation 1 → 2、再起動・SSH 再接続、2 → 1 のロールバック、最新版の再適用（2 の再利用）を確認済み。復旧後の最新版再適用には上記の switch を使用する。ブートメニューからの旧世代起動は未検証。ネットワーク変更はローカルコンソールから行う。
+SSH が利用できない場合は systemd-boot から旧世代を選択する。旧世代が存在することを事前に確認し、検証完了前に GC で削除しない。システムのロールバックは Git の HEAD や永続データを巻き戻さない。構成を修正するまで新しい構成を再適用しない。2026-12-09 に Generation 1 → 2、再起動・SSH 再接続、2 → 1 のロールバック、最新版の再適用（2 の再利用）を確認済み。復旧後の最新版再適用には [README](../README.md) の恒久適用（switch）手順を使用する。ブートメニューからの旧世代起動は未検証。ネットワーク変更はローカルコンソールから行う。
 
 ## SSH 管理経路の回帰試験
 
