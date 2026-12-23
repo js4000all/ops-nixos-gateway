@@ -87,4 +87,13 @@ sh tests/access-input.sh
 /nix/store/16ilx7j9gizjb9irsxahlxqwxhs1bdlj-nixos-system-gw0-26.05.20261102.7dcdd87
 ```
 
-未確認: インプレース移行、Live の SSH/アドレス個別ログ、新環境の全管理端末からの新規 SSH 接続とホスト鍵指紋の照合、実機での拒否パケット再試験、マージ後の upstream 変更・rebase・再適用。クリーンインストール後の再現性は合格。
+### PR #25 マージ後の確認（2026-12-23）
+
+main は `0ad8229`（PR #25 のマージコミット）。運用者提供ログによる結果:
+
+- `git fetch --prune`、`git rebase origin/main`、上流設定変更が成功。
+- `git status -sb` は `gw0-local...origin/main [ahead 1]`。差分は access/boot/hardware/network の4ローカル設定ファイル、17行追加のみ。
+- `nixos-rebuild dry-build --flake path:.#gw0` と `nixos-rebuild switch --flake path:.#gw0` が成功。switch 後の system closure は上記クリーンインストール時のパスと完全一致し、Generation 1（ビルド日時も不変）を維持。
+- 以上により、ローカル設定の保持と main マージ後の同一構成再適用は合格。デプロイ設定リファクタリングの主要受入を完了し、M2 第3工程に進む。
+
+未確認: インプレース移行（クリーンインストールを選択したため）、Live の SSH/アドレス個別ログ、新環境の全管理端末からの新規 SSH 接続とホスト鍵指紋の照合、実機での拒否パケット再試験。これらを実施済みとは扱わない。
