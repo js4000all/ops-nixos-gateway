@@ -44,7 +44,18 @@ Tough の systemd 有効な Debian WSL2 で `echo kvm_amd | sudo tee /etc/module
 
 既定値の境界試験を維持し、別の uplink /26・downlink /27（gw0 は先頭ホストではない）でも同じシナリオを実行する。IPv4 オプションの評価試験では CIDR・送信元範囲・DNS・不正 IPv4・重複・ネットワーク/ブロードキャスト・範囲外ルータを確認する。
 
-Linux/Nix ホストでは以下を実行する。Compose の場合は従来と同様、Nix entrypoint を指定して各チェックを build する。
+Tough / WSL2 のリポジトリ直下では、GNU Make で以下のショートカットを利用できる。
+
+```sh
+make test-config  # Nix 設定の評価（KVM 不要）
+make test-keys    # 公開鍵入力（ホストの ssh-keygen を使用）
+make test-vm      # 既定アドレスの VM 試験
+make test-vm-alt  # 変更後アドレスの VM 試験
+```
+
+`make test` は上記の全試験を順番に実行し、失敗時は停止する（KVM が必要）。ISO は `make iso` で別途ビルドする。GNU Make を使わない場合、Compose は従来と同様に Nix entrypoint を指定して各チェックを build する。
+
+Linux/Nix ホストでは以下を直接実行できる。
 
 ```sh
 nix build path:.#checks.x86_64-linux.gateway-network-options -L

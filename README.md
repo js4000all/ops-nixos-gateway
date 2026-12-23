@@ -8,7 +8,9 @@
 
 x86-64 Linux コンテナを実行できる Docker / Compose と Internet 接続、十分なディスク空き容量が必要。ホストへの Nix 導入は不要。
 
-    docker compose run --rm build
+    make iso
+
+Makefile は Docker Compose のショートカット。GNU Make がない場合は従来どおり `docker compose run --rm build` でも実行できる。`make help` で他のターゲットを確認できる。
 
 `dist/gw-installer.iso` と `dist/gw-installer.iso.sha256` を生成する。Nix Store は named volume に保持する。ビルド対象は checkout の HEAD（未コミット変更は対象外）で、既存の flake.lock を使用する。
 
